@@ -48,8 +48,8 @@ export function AnalyticsPanel({ api }: { api: Api }) {
             </tbody></table>
             {a.perDay.length > 1 && <p className="small">Visits per day: {a.perDay.map(d => `${d.day.slice(5)} ${d.n}`).join(', ')}</p>}
             {a.byUrgency.length > 0 && <p className="small">By priority: {a.byUrgency.map(u => { const t = tierOfUrgency(u.urgency); return `${t ? TIER_WORD[t] : u.urgency} ${u.n}`; }).join(', ')}</p>}
-            <div><button type="button" className="btn btn--small" onClick={download}>Download as CSV</button></div>
             {a.byScenario.length > 0 && <p className="small">By type of visit: {a.byScenario.map(s => `${scenarioLabel(s.scenario)} ${s.n}`).join(', ')}</p>}
+            <div><button type="button" className="btn btn--small" onClick={download}>Download as CSV</button></div>
           </>
         )}
       </div>

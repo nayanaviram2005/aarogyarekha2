@@ -259,7 +259,7 @@ function Workspace({ summary: s, onChanged }: { summary: EncounterSummary; onCha
           <>
             {a && (
               <section className="block" aria-label="Information still needed">
-                <div className="block__head"><h3>{t('enc.stillNeeded')}</h3><span className="chip">{open.length}</span><span className="grow" /><label className="small" style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>Also show in <select className="select" value={qLang} onChange={ev => setQLang(ev.target.value as 'en' | 'hi' | 'or')} aria-label="Show questions also in">{QUESTION_LANGS.map(l => <option key={l.code} value={l.code}>{l.label}</option>)}</select></label></div>
+                <div className="block__head"><h3>{t('enc.stillNeeded')}</h3><span className="chip">{open.length}</span><span className="grow" /><label className="small" style={{ display: 'inline-flex', gap: 8, alignItems: 'center' }}>Also show in <select className="select" value={qLang} onChange={ev => setQLang(ev.target.value as 'en' | 'hi' | 'or')} aria-label="Show questions also in">{QUESTION_LANGS.map(l => <option key={l.code} value={l.code}>{l.label}</option>)}</select></label></div>
                 <div className="block__body">
                   {api && editable && open.some(o => isYesNoCode(o.f.field_code!)) && (
                     <div style={{ marginBottom: 8 }}>
@@ -358,7 +358,7 @@ export function reviewSentence(r: { action: string; from_urgency_code: string | 
 function ContextPanel({ summary: s }: { summary: EncounterSummary }) {
   const a = s.assessment;
   return (
-    <div style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 20 }}>
+    <div style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 16 }}>
       <section><h3 style={{ marginBottom: 8 }}>Patient</h3>
         <dl className="kv"><dt>Name</dt><dd>{s.patient.full_name}</dd><dt>Record</dt><dd>{s.patient.public_ref}</dd><dt>Age, sex</dt><dd>{ageSex(s.patient)}</dd><dt>Language</dt><dd>{languageLabel(s.patient.preferred_language)}</dd></dl></section>
       <section><h3 style={{ marginBottom: 8 }}>Encounter</h3>

@@ -57,20 +57,20 @@ function Camp() {
       <section className="block" aria-label="People">
         <div className="block__head"><h3>People</h3></div>
         <div className="block__body block__body--flush" style={{ overflowX: 'auto' }}>
-          <table className="table">
+          <table className="table table--wide">
             <thead><tr><th>Name</th><th>Sex</th><th>Age</th><th>Language</th><th>Complaint</th><th>Temp °C</th><th>Consent</th><th>Status</th></tr></thead>
             <tbody>
               {rows.map((r, i) => {
                 const locked = busy || r.status === 'done';
                 return (
                   <tr key={r.key}>
-                    <td><input aria-label={`Name, row ${i + 1}`} className="input" value={r.name} onChange={e => patch(r.key, { name: e.target.value })} disabled={locked} maxLength={120} /></td>
-                    <td><select aria-label={`Sex, row ${i + 1}`} className="select" value={r.sex} onChange={e => patch(r.key, { sex: e.target.value as CampRow['sex'] })} disabled={locked}><option value="unknown">Not stated</option><option value="female">Female</option><option value="male">Male</option><option value="other">Other</option></select></td>
+                    <td style={{ minWidth: 160 }}><input aria-label={`Name, row ${i + 1}`} className="input" value={r.name} onChange={e => patch(r.key, { name: e.target.value })} disabled={locked} maxLength={120} /></td>
+                    <td style={{ minWidth: 152 }}><select aria-label={`Sex, row ${i + 1}`} className="select" value={r.sex} onChange={e => patch(r.key, { sex: e.target.value as CampRow['sex'] })} disabled={locked}><option value="unknown">Not stated</option><option value="female">Female</option><option value="male">Male</option><option value="other">Other</option></select></td>
                     <td><input aria-label={`Age, row ${i + 1}`} className="input" inputMode="numeric" style={{ width: 64 }} value={r.age} onChange={e => patch(r.key, { age: e.target.value })} disabled={locked} /></td>
-                    <td><select aria-label={`Language, row ${i + 1}`} className="select" value={r.language} onChange={e => patch(r.key, { language: e.target.value })} disabled={locked}>{LANGUAGES.map(l => <option key={l.value} value={l.value}>{l.label}</option>)}</select></td>
-                    <td><input aria-label={`Complaint, row ${i + 1}`} className="input" lang={r.language} value={r.complaint} onChange={e => patch(r.key, { complaint: e.target.value })} disabled={locked} maxLength={2000} /></td>
+                    <td style={{ minWidth: 128 }}><select aria-label={`Language, row ${i + 1}`} className="select" value={r.language} onChange={e => patch(r.key, { language: e.target.value })} disabled={locked}>{LANGUAGES.map(l => <option key={l.value} value={l.value}>{l.label}</option>)}</select></td>
+                    <td style={{ minWidth: 200 }}><input aria-label={`Complaint, row ${i + 1}`} className="input" lang={r.language} value={r.complaint} onChange={e => patch(r.key, { complaint: e.target.value })} disabled={locked} maxLength={2000} /></td>
                     <td><input aria-label={`Temperature, row ${i + 1}`} className="input" inputMode="decimal" style={{ width: 72 }} value={r.temperature} onChange={e => patch(r.key, { temperature: e.target.value })} disabled={locked} /></td>
-                    <td><label className="small"><input type="checkbox" aria-label={`Consent given, row ${i + 1}`} checked={r.consented} onChange={e => patch(r.key, { consented: e.target.checked })} disabled={locked} /> Read and agreed</label>
+                    <td style={{ minWidth: 220 }}><label className="small"><input type="checkbox" aria-label={`Consent given, row ${i + 1}`} checked={r.consented} onChange={e => patch(r.key, { consented: e.target.checked })} disabled={locked} /> Read and agreed</label>
                       <label className="tiny" style={{ display: 'block' }}><input type="checkbox" aria-label={`Anonymous training copy agreed, row ${i + 1}`} checked={!!r.training} onChange={e => patch(r.key, { training: e.target.checked })} disabled={locked || !r.consented} /> Also agrees to an anonymous training copy</label></td>
                     <td className="small" aria-live="polite">
                       {r.status === 'run' && 'Saving…'}

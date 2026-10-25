@@ -128,7 +128,7 @@ export function ReviewPanel(p: Props) {
               <Banner kind="warn" title={`Lower than the rules set (${TIER_WORD[rulesTier]})`}>
                 {p.ruleFloor ? 'A danger-sign rule set this priority. ' : ''}Making a case less urgent than the rules is allowed, but it is recorded and needs your confirmation.
                 <label style={{ display: 'flex', gap: 8, marginTop: 8, alignItems: 'flex-start' }}>
-                  <input type="checkbox" checked={confirmLower} onChange={e => setConfirmLower(e.target.checked)} style={{ marginTop: 3 }} />
+                  <input type="checkbox" checked={confirmLower} onChange={e => setConfirmLower(e.target.checked)} style={{ marginTop: 4 }} />
                   <span>I confirm I am lowering this priority and I have checked the reason above.</span>
                 </label>
               </Banner>

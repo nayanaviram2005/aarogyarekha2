@@ -45,8 +45,8 @@ function Board() {
       <section className="block" aria-label="Priority counts">
         <div className="block__head"><h3>{def.label}: {sum.total} waiting</h3></div>
         <div className="block__body" style={{ display: 'flex', gap: 16, flexWrap: 'wrap' }}>
-          {([1, 2, 3, 4] as const).map(t => <span key={t} style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}><UrgencyPlate tier={t} /> <strong>{sum.byTier[t]}</strong></span>)}
-          <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}><UrgencyPlate tier={null} assessed={false} /> <strong>{sum.notAssessed}</strong></span>
+          {([1, 2, 3, 4] as const).map(t => <span key={t} style={{ display: 'inline-flex', gap: 8, alignItems: 'center' }}><UrgencyPlate tier={t} /> <strong>{sum.byTier[t]}</strong></span>)}
+          <span style={{ display: 'inline-flex', gap: 8, alignItems: 'center' }}><UrgencyPlate tier={null} assessed={false} /> <strong>{sum.notAssessed}</strong></span>
         </div>
       </section>
 

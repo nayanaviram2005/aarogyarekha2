@@ -196,7 +196,7 @@ function Row({ api, docId, f, editable, onChanged, onMeasurement, encounterId }:
       <td>{f.printedFlag ?? <span className="muted">none printed</span>}</td>
       <td>
         {f.verified ? <span className="chip chip--ok">Verified {formatTime(f.verifiedAt)}</span> : <span className="chip">Not verified</span>}
-        {editable && <div style={{ display: 'flex', gap: 6, marginTop: 6, flexWrap: 'wrap' }}>
+        {editable && <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
           <button className="btn btn--small" disabled={busy || !valid} onClick={() => void confirm()}>{f.verified ? 'Confirm again' : 'Confirm'}</button>
           {f.verified && vital && <button className="btn btn--small btn--quiet" disabled={busy} onClick={() => void useAsMeasurement()}>Use as measurement</button>}
         </div>}

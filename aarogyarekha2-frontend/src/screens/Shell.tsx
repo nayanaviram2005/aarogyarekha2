@@ -37,7 +37,7 @@ export function Shell() {
         <span className="topbar__brand">AarogyaRekha</span>
         <nav className="topbar__nav" aria-label="Main"><NavLink to="/" end>Queue</NavLink><NavLink to="/scenarios">Scenarios</NavLink>{isClinical && <NavLink to="/referrals">Referrals</NavLink>}<NavLink to="/offline">Offline notes</NavLink>{isClinical && <NavLink to="/emergency">Emergency access</NavLink>}{isAdmin && <NavLink to="/admin">Admin</NavLink>}{isPlatform && <NavLink to="/platform">Facilities</NavLink>}</nav>
         <div className="topbar__ctx">
-          {facilityLine && <span><strong>{facilityLine}</strong></span>}
+          {facilityLine && <span title={facilityLine}><strong>{facilityLine}</strong></span>}
         </div>
         <div className="topbar__right">
           {demo && <span className="demo-flag" title="Synthetic data held in memory. Not connected to any database.">DEMO DATA</span>}

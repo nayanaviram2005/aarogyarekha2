@@ -39,7 +39,7 @@ export function MembersPanel({ api }: { api: Api }) {
         {members === null && !error && <p className="small muted" role="status">Loading…</p>}
         {members && members.length === 0 && <p className="small muted">No one is listed yet.</p>}
         {members && members.length > 0 && (
-          <table className="table"><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Last sign-in</th><th>Second factor</th><th>Status</th><th>Actions</th></tr></thead>
+          <table className="table table--medium"><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Last sign-in</th><th>Second factor</th><th>Status</th><th>Actions</th></tr></thead>
             <tbody>{members.map(m => {
               const key = m.userId + m.facilityId; const label = m.name ?? m.email ?? m.userId.slice(0, 8); const fac = many ? m.facilityId : undefined;
               return (
@@ -62,18 +62,18 @@ export function MembersPanel({ api }: { api: Api }) {
             })}</tbody></table>
         )}
 
-        <form style={{ marginTop: 16, display: 'grid', gap: 8, maxWidth: 420 }} onSubmit={e => { e.preventDefault(); const addr = email.trim(); if (!addr) return; void run('add', async () => { await api.addMember({ email: addr, role }); setEmail(''); }, `${addr} was added as ${ROLE_LABEL[role]}.`); }}>
+        <form style={{ marginTop: 16, display: 'grid', gap: 12, maxWidth: 420 }} onSubmit={e => { e.preventDefault(); const addr = email.trim(); if (!addr) return; void run('add', async () => { await api.addMember({ email: addr, role }); setEmail(''); }, `${addr} was added as ${ROLE_LABEL[role]}.`); }}>
           <h4 style={{ margin: 0 }}>Add a person</h4>
-          <label htmlFor="mem-email">Email of their account</label>
-          <input id="mem-email" className="input" type="email" autoComplete="off" value={email} onChange={e => setEmail(e.target.value)} />
-          <label htmlFor="mem-role">Role</label>
-          <select id="mem-role" className="select" value={role} onChange={e => setRole(e.target.value as MemberRole)}>{ROLES.map(r => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}</select>
+          <div className="field"><label htmlFor="mem-email">Email of their account</label>
+          <input id="mem-email" className="input" type="email" autoComplete="off" value={email} onChange={e => setEmail(e.target.value)} /></div>
+          <div className="field"><label htmlFor="mem-role">Role</label>
+          <select id="mem-role" className="select" value={role} onChange={e => setRole(e.target.value as MemberRole)}>{ROLES.map(r => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}</select></div>
           <div><button type="submit" className="btn btn--primary" disabled={busy === 'add' || !email.trim()}>{busy === 'add' ? 'Adding…' : 'Add person'}</button></div>
         </form>
 
         {changes.length > 0 && (
-          <div style={{ marginTop: 16 }}><h4 style={{ margin: '0 0 6px' }}>Recent changes</h4>
-            <ul className="small" style={{ margin: 0, paddingLeft: 18 }}>{changes.slice(0, 10).map((c, i) => (
+          <div style={{ marginTop: 16 }}><h4 style={{ margin: '0 0 8px' }}>Recent changes</h4>
+            <ul className="small" style={{ margin: 0, display: 'grid', gap: 4 }}>{changes.slice(0, 10).map((c, i) => (
               <li key={i}>{formatTime(c.at)} · {c.actor ?? 'Someone'}: {OP[c.op] ?? c.op}{c.target ? ` · ${c.target}` : ''}{c.role ? ` · ${ROLE_LABEL[c.role] ?? c.role}` : ''}{c.previous && c.previous !== 'none' ? ` (was ${ROLE_LABEL[c.previous] ?? c.previous})` : ''}</li>))}</ul></div>
         )}
       </div>

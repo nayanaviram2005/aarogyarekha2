@@ -99,8 +99,8 @@ function BreakGlass() {
                             <span className="small muted">{v.facility ?? 'Another facility'} · {scenarioLabel(v.scenario)}</span>
                             <UrgencyPlate tier={tier} assessed={tier !== null} />
                           </div>
-                          <p className="small" style={{ margin: '6px 0' }}>{v.complaint ? `Complaint: ${v.complaint}` : 'No complaint recorded.'}</p>
-                          <p className="small muted" style={{ margin: '0 0 6px' }}>
+                          <p className="small" style={{ margin: '8px 0' }}>{v.complaint ? `Complaint: ${v.complaint}` : 'No complaint recorded.'}</p>
+                          <p className="small muted" style={{ margin: '0 0 8px' }}>
                             {v.outcome ? `Outcome: ${OUTCOME_TEXT[v.outcome as VisitOutcome] ?? v.outcome.replace(/_/g, ' ')}. ` : `Visit ${v.status.replace(/_/g, ' ')}. `}
                             {v.reviewedAt ? `Signed off${v.reviewedBy ? ` by ${v.reviewedBy}` : ''}, ${formatTime(v.reviewedAt)}.` : 'Not signed off.'}
                           </p>
@@ -137,8 +137,8 @@ function BreakGlass() {
                   <input id="bg-search" className="input" role="combobox" aria-expanded={showList} aria-controls={listId} aria-autocomplete="list" aria-activedescendant={showList && active >= 0 ? `bg-opt-${active}` : undefined}
                     value={query} onChange={e => { setQuery(e.target.value); setOpen(true); }} onFocus={() => setOpen(true)} onKeyDown={onKey} placeholder="Sita Mohanty or AR-0001" maxLength={60} disabled={busy} autoComplete="off" autoFocus />
                   <ul id={listId} role="listbox" aria-label="Matching patients" hidden={!showList} style={{ position: 'absolute', zIndex: 5, left: 0, right: 0, top: '100%', margin: 0, padding: 0, listStyle: 'none', background: 'var(--panel)', border: '1px solid var(--rule-strong)', maxHeight: 320, overflowY: 'auto' }}>
-                    {searching && <li className="small muted" style={{ padding: 10 }} role="status">Searching…</li>}
-                    {!searching && hits && hits.length === 0 && <li className="small muted" style={{ padding: 10 }}>No patient matches. Check the spelling, or type the record number.</li>}
+                    {searching && <li className="small muted" style={{ padding: 12 }} role="status">Searching…</li>}
+                    {!searching && hits && hits.length === 0 && <li className="small muted" style={{ padding: 12 }}>No patient matches. Check the spelling, or type the record number.</li>}
                     {!searching && (hits ?? []).map((p, i) => (
                       <li key={p.publicRef} id={`bg-opt-${i}`} role="option" aria-selected={i === active} onMouseDown={e => { e.preventDefault(); choose(p); }} onMouseEnter={() => setActive(i)}
                         style={{ padding: '8px 10px', cursor: 'pointer', borderBottom: '1px solid var(--rule)', background: i === active ? 'var(--action-tint)' : 'transparent' }}>

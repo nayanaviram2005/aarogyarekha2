@@ -31,7 +31,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
 export function LanguageSwitcher() {
   const { lang, setLang, t } = useI18n();
   return (
-    <label className="small" style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
+    <label className="small" style={{ display: 'inline-flex', gap: 8, alignItems: 'center' }}>
       <span className="lang-switch__label">{t('lang.label')}</span>
       <select className="select" value={lang} onChange={e => setLang(e.target.value as Lang)} aria-label="Language / भाषा / ଭାଷା">
         {LANGS.map(l => <option key={l.code} value={l.code} lang={l.code}>{l.label}</option>)}

@@ -63,7 +63,7 @@ export function ConsentForm({ api, patientId, onRecorded, purpose = 'care_triage
   const trainingBox = offerTraining && (
     <div className="field">
       <label className="small" style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
-        <input type="checkbox" checked={train} onChange={e => setTrain(e.target.checked)} style={{ marginTop: 3 }} />
+        <input type="checkbox" checked={train} onChange={e => setTrain(e.target.checked)} style={{ marginTop: 4 }} />
         <span>The patient also agrees to an anonymous copy of this case being used to train the triage tool (optional)</span>
       </label>
       {train && <p className="tiny muted">{TRAINING_NOTICE_TEXT}</p>}

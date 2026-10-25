@@ -11,7 +11,7 @@ export function QueueCounts({ entries, doneCount, onShowDone, showingDone }: { e
   const byTier = TIERS.map(t => ({ t, n: waiting.filter(e => e.tier === t).length }));
   const unassessed = waiting.filter(e => !e.assessed).length;
   return (
-    <div className="queue-counts" role="group" aria-label="Queue at a glance" style={{ padding: '8px 12px', display: 'grid', gap: 6, borderBottom: '1px solid var(--rule)' }}>
+    <div className="queue-counts" role="group" aria-label="Queue at a glance" style={{ padding: '8px 12px', display: 'grid', gap: 8, borderBottom: '1px solid var(--rule)' }}>
       <p className="small" style={{ margin: 0 }}><strong>{waiting.length} waiting</strong>{byTier.some(x => x.n > 0) && <> · {byTier.filter(x => x.n > 0).map(x => `${x.n} ${TIER_WORD[x.t].toLowerCase()}`).join(', ')}</>}{unassessed > 0 && <> · {unassessed} not assessed</>}</p>
       <p className="small muted" style={{ margin: 0 }}>{seeing} in review · <button type="button" className="linklike" aria-pressed={showingDone} onClick={onShowDone}>{showingDone ? 'Back to the queue' : `Done today${doneCount != null ? ` (${doneCount})` : ''}`}</button></p>
     </div>

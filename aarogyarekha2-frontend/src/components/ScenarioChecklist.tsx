@@ -33,7 +33,7 @@ export function ScenarioChecklist({ api, summary, editable, onChanged }: { api: 
               <span className={r.done ? 'chip chip--ok' : 'chip'}>{r.done ? 'Recorded' : 'Not recorded'}</span>
               {editable && !r.done && r.field && open !== r.key && <button type="button" className="btn btn--small btn--quiet" onClick={() => { setOpen(r.key); setValue(''); }}>Add</button>}
               {open === r.key && r.field && (
-                <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                <span style={{ display: 'inline-flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                   {r.field.options
                     ? <select aria-label={r.label} className="select" value={value} onChange={e => setValue(e.target.value)}><option value="">Choose</option>{r.field.options.map(o => <option key={o}>{o}</option>)}</select>
                     : <input aria-label={r.label} className="input" value={value} onChange={e => setValue(e.target.value)} maxLength={300} />}

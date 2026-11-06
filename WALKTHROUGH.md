@@ -2,7 +2,7 @@
 
 AarogyaRekha is a triage assistant for outpatient desks, health camps and campus clinics. It does not diagnose and it does not decide treatment. It suggests who should be seen first, shows why, and a nurse or doctor always signs off.
 
-Part 1 follows a doctor through a shift. Part 2 follows a facility administrator. Part 3 describes who built what and how each feature works.
+Part 1 follows a doctor through a shift. Part 2 follows a facility administrator. Part 3 covers what is new in this version: speaking the complaint in 23 languages, English translation, working with poor or no internet, the desktop app and more. Part 4 describes who built what and how each feature works.
 
 ---
 
@@ -46,7 +46,7 @@ The page follows the work in order.
 
 ### Check-in
 
-- Main complaint (typed, or spoken with the microphone), measurements (temperature, pulse, breathing rate, oxygen saturation, blood pressure), responsiveness and extra oxygen.
+- Main complaint (typed, or spoken in any of 23 languages, see Part 3), measurements (temperature, pulse, breathing rate, oxygen saturation, blood pressure), responsiveness and extra oxygen.
 - More detail is folded away: visit type, symptom duration and severity, scenario fields.
 - **Get the priority** saves everything and assesses.
 - Documents can be added here. Each upload is checked before it is stored (see Part 3), and each is read into rows.
@@ -60,7 +60,7 @@ The page follows the work in order.
 
 ### Questions
 
-- The system asks danger-sign questions, ranked by how much each could change the priority. The core emergency signs are always asked. The rest are chosen to fit the symptoms, with a budget of about 12.
+- The system asks danger-sign questions, ranked by how much each could change the priority. Two or three core signs are always asked. The rest are chosen from a bank of 264 questions to fit the complaint and the measurements, so a patient gets five or six questions and never more than seven.
 - Each question is a Yes/No button pair. Tapping only marks the choice (it stays highlighted with a tick and can be tapped again to take it back). Nothing is saved until **Submit answers**, and then the patient is assessed again automatically.
 - Answers already given can be changed from the "answered" list, followed by another assessment.
 - If the patient agreed, an AI service can choose and word the questions for this patient.
@@ -70,7 +70,7 @@ The page follows the work in order.
 - One section holds the whole decision. **Confirm priority** asks for one more click that names the doctor, and records the sign-off. **Change priority** asks for the new level, a reason from a list and an explanation of at least 10 characters.
 - Making a case **less** urgent than the rules set needs a separate explicit confirmation, and the page says when a danger-sign rule set the level.
 - A sign-off is recorded under the doctor's name and cannot be removed. If the assessment changed while the doctor was looking, the page says so and offers the latest one. It never signs off something the doctor did not see.
-- After a sign-off, if the patient agreed to text messages and has a valid mobile number, they get **one text in their own language** (English, Hindi or Odia) with their first name and queue status. Wording differs for Routine, Urgent, Very urgent and Immediate. A later lower status sends a gentler "moved slightly down" message. Every text ends with how to stop them. The screen says whether a text was sent, and why not if it was not. A failed text never undoes the sign-off. Texts are off until Twilio is set up.
+- After a sign-off, if the patient agreed to text messages and has a valid mobile number, they get **one text in their own language** (English, Hindi or Odia) with their first name and queue status. Wording differs for Routine, Urgent, Very urgent and Immediate. A later lower status sends a gentler "moved slightly down" message. Every text ends with how to stop them. The screen says whether a text was sent, and why not if it was not. A failed text never undoes the sign-off. Texts are off until TextBee is set up (its address and API key in the server settings, or in Settings, Text messages, in the desktop app). They go out from the phone that runs your TextBee app. A patient who replies STOP gets no more texts. A language other than English, Hindi or Odia gets the English text.
 
 ### Visit
 
@@ -84,6 +84,18 @@ The page follows the work in order.
 - Sending needs the patient's separate consent to share their record. A summary goes to the receiving facility without the phone number or street address.
 - A preview shows exactly what will be sent. Sending freezes it, so what the other facility sees is what was sent. It can be downloaded as a PDF note (Hindi and Odia text included) and as a standard FHIR record.
 - The **Referrals** page lists referrals sent and received. The receiving facility accepts or responds, and every send and open is logged.
+
+## 5a. Nurses and doctors
+
+The triage desk and the doctor’s screen are separate.
+
+- **Nurses** register the patient, record the complaint and measurements, answer the questions, run the triage and **sign off the first priority**. Then they send the patient to a doctor of the same facility. The list shows each doctor’s open patients by priority and suggests the doctor with the fewest urgent patients (a red patient counts for more than a green one). Doctors who are off duty cannot be chosen. A nurse can move a patient to another doctor until the patient is being seen, and can record that a patient left without waiting.
+- **Doctors** have **My patients**: the patients sent to them, most urgent first, then anyone not yet assigned. They open a patient, see the signed-off priority and why, call the patient in, write the note, change the priority if the patient looks different (with a reason), finish the visit, or refer the patient to another hospital. They switch **On duty** off when they leave, so nurses are not offered them.
+- **Referrals** to and from other hospitals are the doctor’s. Sending one needs a doctor. The Referrals page appears for doctors.
+- **Working hours.** A doctor can set weekly hours (India time) under My patients. Nurses are only offered a doctor who has the On duty switch on and is inside those hours. With no hours set, the switch alone decides. Patients still *waiting* for a doctor who switches off, or whose hours end, go back to the shared “not assigned” list, marked as returned, and any doctor can take them or a nurse can send them to another doctor. Patients already being seen stay with their doctor. The return happens when the doctor switches off, saves hours, or the next time anyone opens the doctor list.
+- **Red alerts.** A doctor sees a red banner on every screen when a red priority patient is waiting and is either sent to them or not assigned to anyone, including a red draft a nurse has not yet signed off. It names the patient and where they are, has an Open button, adds the count to the tab title and plays a short sound (a Sound tick box turns it off and is remembered). It does not sound for patients already waiting when the page is opened. It goes away once the patient is being seen.
+- **Where a facility has no doctor** the old behaviour stays: the nurse calls the patient in, finishes the visit and sends referrals. The same applies to sign-off where there is no nurse: a doctor can sign off.
+- **Rules held in the database:** only a nurse gives the first sign-off (a doctor can change it), only a doctor calls in, finishes or refers (unless the facility has none), a patient handed to one doctor cannot be called in by another, and every hand-over is in the audit trail.
 
 ## 6. Reports
 
@@ -140,7 +152,119 @@ The same account menu and two-factor setup as everyone else.
 
 ---
 
-# Part 3. Who built what
+# Part 3. What is new in this version
+
+This part covers everything added after the first walkthrough. It is written for someone who will demonstrate or run the system, so each feature says what it does, what to click, what it needs, and what leaves the computer.
+
+## 1. Speaking the complaint, in 23 Indian languages
+
+**Where.** On the intake screen, once a patient is chosen or registered, a **Speak the complaint** button with a microphone icon sits under the complaint box.
+
+**How it works.**
+
+1. Choose the **spoken language**. The list has **Detect automatically**, English, Hindi, Odia and 20 more: Assamese, Bengali, Bodo, Dogri, Gujarati, Kannada, Kashmiri, Konkani, Maithili, Malayalam, Manipuri, Marathi, Nepali, Punjabi, Sanskrit, Santali, Sindhi, Tamil, Telugu and Urdu. It starts on the patient's own language.
+2. Press the button and speak. A live level meter moves with the real microphone signal, so the nurse can see the microphone is hearing the patient. A red dot and a timer show the time used. A recording stops by itself at 29 seconds, because the speech service accepts under 30.
+3. Press **Stop and convert**. The words appear in the complaint box. The nurse reads them, corrects them if needed, and carries on. Nothing is saved until **Get the priority**.
+
+**What it needs.**
+
+- The patient's agreement to an outside AI service hearing their voice. If it is missing, the consent pop-up opens, and once consent is recorded the same recording is sent again by itself.
+- A speech service. The server uses Sarvam (`saaras:v4`), which is built for Indian languages. In the desktop app the choice is in Settings.
+
+**What is kept.** The recording is not kept. The text is a machine transcript and is labelled as unchecked. The audit trail records the size of the recording, the service and the model, never the words.
+
+**If it fails.** The screen says so in plain words and the nurse types instead. Nothing else is blocked.
+
+**Other voice features on the patient's page.** *Symptom by voice* records a symptom, shows an editable draft and saves only what the nurse confirms. *Ask by voice* reads each danger-sign question aloud and listens for a yes or no, in English, Hindi or Odia.
+
+## 2. English translation of what was said
+
+- When the spoken language is not English, a read-only box shows **English translation, machine-made and not checked** straight after the transcript, so a nurse who does not read the language can follow.
+- For **Hindi and Odia** the English version is also saved with the visit when it is submitted, and the visit's language switches to the language that was heard. The reviewer then sees the English beside the original, as before.
+- The translation service is Sarvam's translation model (`sarvam-translate:v1`), which covers 22 Indian languages. For the other languages the preview is shown but only the original text is saved.
+- **Names and numbers never go out.** Before translation the patient's name, record number and phone number are replaced by placeholders and put back afterwards. A second check blocks the call if anything personal would still leave. If the translation loses a placeholder or states a diagnosis, it is thrown away and only the original is shown.
+- If translation is not available the transcript still arrives, just without the English box.
+
+## 3. Reading photos of reports
+
+- A photo or JPEG/PNG added at the very start of intake, or attached to a visit, is read by the outside image reader (Gemini vision) and compared with the server's own reading.
+- PDFs are never sent to the outside reader. They are read on the server.
+- **Patient agreement for photos is now a setting.** By default the system asks for the patient's agreement before a photo is sent. The server setting `AI_READER_CONSENT=skip` removes that step. Names and numbers on a photo cannot be removed, so the facility's patient notice should say that photos are read by an outside service if the step is skipped. Photo reads without a consent record appear in the audit trail only, not in the outside-AI usage ledger.
+
+## 4. Triage questions, rule set 0.3.0
+
+- The question bank grew from 90 to **264 questions** across **24 body systems**, each with Hindi and Odia wording.
+- A patient now gets **five or six questions, never more than seven**, instead of about twelve. Two or three are always asked: responsiveness, one breathing question, and, for a child or a pregnant woman, a danger sign about feeding or bleeding. The rest fit the complaint and the measurements. A body system the complaint does not mention gets at most one question, so a plain fever does not trigger a long list.
+- If an AI helps choose, it can only pick from a short list of about 25 questions that the rules already selected.
+- The seven is the total for the visit, counted across rounds. Answers already given use up the limit, and questions still open stay on the list instead of being swapped for new ones when the patient is assessed again. Words that only look like blood, such as bloodshot eyes or blood sugar, no longer bring up bleeding questions.
+- The assessment waits at most 10 seconds for the AI (`AI_OPINION_WAIT_MS`; 60 seconds when the triage model is local, because a cold local model needs about 25 seconds). If the AI is slower, the rules answer alone and the screen says the AI was unavailable. The answers you chose stay on screen, locked, while the patient is assessed again.
+- The new questions and their priorities were written locally. **A clinician has not reviewed them and a native speaker has not reviewed the Hindi and Odia wording.** The rule set stays marked DRAFT.
+
+## 5. Working with poor or no internet
+
+There are two separate ideas, and it helps to keep them apart.
+
+**The web app, on a weak connection**
+
+- The page can be installed on a phone or computer like an app, and the page shell is kept on the device so it opens even when the connection has dropped.
+- **Offline notes** keep short notes on the device, encrypted, for 24 hours, and send them when the nurse presses Send.
+- Triage itself needs the server. The web app cannot assess a patient without a connection.
+- **Low-data mode** makes photo uploads smaller and refreshes less often.
+
+**The desktop app, with no internet at all**
+
+- A Windows program (an installer of about 179 MB) that carries its own private database and server. Everything works with the network cable out: registering, consent, the 264-question triage, the draft priority, sign-off, the queue, referral PDF notes and FHIR files, camp registration.
+- All data stays on that computer. The database listens only on that computer, files are encrypted on disk, and keys are kept in the Windows secure store.
+- The installer is not yet signed with a certificate, so Windows shows "Windows protected your PC" on first run. Choose **More info**, then **Run anyway**.
+
+**Choosing AI for each job (desktop Settings → AI).** Four jobs each have an **Off / On this computer / Outside service** switch: reading report photos, triage questions, translation, and speech to text. Speech to text has no on-this-computer option.
+
+- *On this computer* uses a model run by Ollama on the same machine, so nothing leaves it and no internet is needed after the one-time download. The screen shows memory, the model server's address, installed models, a download box with progress, and an import-from-folder option for computers that never go online. Suggested starting points are `qwen2.5vl:7b` for report photos and `qwen2.5:7b` for triage questions (`qwen2.5:3b` on computers with under 15 GB of memory). These suggestions are not checked for medical accuracy.
+- *Outside service* shows a service list (Gemini, Claude, OpenAI, OpenRouter, and Sarvam for speech and translation), a model name that fills itself in, and a key box. Keys are stored encrypted and never shown again. Every job has a **Test** button with a plain result.
+- A job set to Off simply does not run, and the rest of the app carries on.
+
+**Other desktop features**
+
+- **Backup and restore.** A backup is a folder with the database, the uploaded files and the keys, which are locked with a passphrase. It can be restored on another computer. Restoring asks for confirmation and signs everyone out.
+- **Clinic network mode.** Off by default. When turned on, tablets and other computers on the same Wi-Fi or cable network can use the app in a browser, over an encrypted connection (port 8443 unless changed), while the host computer stays on. Everyone signs in with their own account.
+- **Sample data.** An administrator can load three sample staff accounts and five sample patients for training. They are clearly named as samples.
+- **First-run setup** creates the facility and its first administrator. After that, settings changes restart the local server and say so.
+- **Sharing the installer.** Only the installer and its checksum file are shared. The desktop source code is not published.
+
+## 6. Smaller additions
+
+- **CSV download** of the administrator's activity figures.
+- **Sign out of other devices** from Settings.
+- **Doctor notes after sign-off.** A doctor can add a note once a priority has been signed off.
+- **Screens tidied.** Banner buttons no longer touch, wide tables scroll inside their panel, the visit-step bar no longer cuts off words, the top bar stays on one line, and forms keep labels next to their own boxes. A desktop fault where the clinic-network port showed "null" is fixed.
+
+## 7. Settings an operator needs
+
+| Setting | What it does |
+|---|---|
+| `AI_STT_PROVIDER=sarvam`, `SARVAM_API_KEY` | Turns on speech to text through Sarvam. `SARVAM_MODEL` defaults to `saaras:v4`. |
+| `AI_TRANSLATE_PROVIDER=sarvam` | Uses Sarvam for translation to English. Leave `AI_TRANSLATE_MODEL` empty. |
+| `AI_VISION_PROVIDER`, `AI_VISION_*` | Chooses the outside image reader for photos. |
+| `AI_READER_CONSENT=required` or `skip` | Asks, or does not ask, for the patient's agreement before a photo is read. |
+| `AI_FALLBACK_PROVIDER` and its key and model | A backup for triage and translation only. Speech to text never falls back. `none` turns a fallback off. |
+| `LOCAL_AI_URL`, `AI_TRIAGE_PROVIDER=local` with `AI_TRIAGE_MODEL=qwen2.5:7b`, `AI_VISION_PROVIDER=local` with `AI_VISION_MODEL=qwen2.5vl:7b` | Local models through Ollama on the same computer: no key, nothing leaves it. Use `qwen2.5:7b` for triage and `qwen2.5vl:7b` for reading report photos (only it can see images). A local model falls back to an outside service only when Ollama cannot be reached, and not at all when the fallback is `none`. |
+| `TRIAGE_RULESET_NAME`, `TRIAGE_RULESET_VERSION` | Chooses the rule set (0.3.0 for the new questions). |
+
+In the desktop app all of these are set in Settings and no file editing is needed.
+
+## 8. A five-minute tour of the new features
+
+1. Sign in and choose **New patient**. Register someone and set the spoken language to Odia or another language.
+2. Press **Speak the complaint**. Say a sentence and watch the level meter move. Press **Stop and convert**. Read the transcript and the English box.
+3. Add a lab-report photo at the top of intake and watch it being read.
+4. Press **Get the priority** and note that only five or six danger-sign questions follow. Try **Ask by voice** on the patient's page.
+5. Open the desktop app. In **Settings → AI**, switch a job between Off, On this computer and Outside service, and press **Test**.
+6. Pull the network cable. Register and assess another patient. Open **Settings** and make a backup.
+7. Turn on **Clinic network** and open the shown address from a tablet on the same Wi-Fi.
+
+---
+
+# Part 4. Who built what
 
 ## A. Security
 
@@ -158,7 +282,7 @@ A started with a threat model that listed who might want the data, what they cou
 - **Headers and page policy.** The API sends strict headers (no content, no framing, no referrer, HSTS) and the built pages carry a content policy that allows scripts only from this site and connections only to this site, the API and the database service.
 - **Rate limits.** Costly and sensitive routes have their own lower limits.
 - **Break-glass.** A built emergency access. It needs a reason, expires quickly, is logged and flagged, and is reviewed by an administrator.
-- **Text-message webhook.** A made the STOP handler verify Twilio's signature in constant time and refuse anything unsigned without saying why.
+- **Text-message webhook.** A made the STOP handler verify TextBee's signature (HMAC-SHA256 of the exact body) in constant time and refuse anything unsigned without saying why.
 - **Retention and erasure.** A wrote the rules for how long documents and records are kept and how a person's data is erased.
 
 ## B. Database
@@ -182,7 +306,7 @@ C built the triage engine, the API and everything that happens to data on the wa
 
 - **Triage engine.** A deterministic function turns age, measurements, danger-sign answers and context into one of four levels. Layers are danger-sign rules, scores and pregnancy blood-pressure rules, and an optional AI hint, and the result is the highest of them. It records which rule won so the screen can explain. A larger rule set adds 50 flags from a GP triage chart, shown only where approved.
 - **Rule sets** are versioned and approved before use. The live one is marked DRAFT.
-- **Questions.** C wrote the relevance step: core signs are always asked, the rest are chosen from the symptoms (by AI when allowed, by keywords otherwise), measurements count first, and the total stays about 12.
+- **Questions.** C wrote the relevance step: core signs are always asked, the rest are chosen from the symptoms (by AI when allowed, by keywords otherwise), and measurements count first. In rule set 0.3.0 the bank holds 264 questions in 24 body systems, and the total is five or six, never more than seven.
 - **Intake routes.** Register, consent, start an encounter, add symptoms and measurements, save inputs, submit and assess. Every write runs as the signed-in user, so row security decides. Errors are in plain words and never repeat what was submitted.
 - **Duplicate check** stops a second record for the same name and age.
 - **Assessment storage.** Each assessment is saved with its signals and the queue entry.
@@ -191,7 +315,7 @@ C built the triage engine, the API and everything that happens to data on the wa
 - **Follow-ups and reminders**, with a test sender.
 - **Queue flow.** Call in, complete visit, "Done today".
 - **Status texts.** Fixed message templates in three languages, one message per sign-off, never the same status twice, a gentler message when moved down, consent and number checks, and a log that holds no number or text.
-- **AI layer.** One provider layer for Gemini, Claude, OpenAI and OpenRouter with separate keys per task, a retry when the service is busy, and a fallback model or provider. It covers translation, speech-to-text, the priority second opinion and the report image reader.
+- **AI layer.** One provider layer for Gemini, Claude, OpenAI and OpenRouter, plus Sarvam for speech and translation and a local model server for the desktop app, with separate keys per task, a retry when the service is busy, and a fallback model or provider. It covers translation, speech-to-text, the priority second opinion and the report image reader.
 - **Reports.** The local reader (PDF text layer, Tesseract for photos) feeds a parser that turns lines into test rows. A second reader compares row by row.
 - **Records as the way in.** C built the reader that finds the name, age, sex, date of birth and phone in a record (it copes with several lab layouts) and the summary of what the records say.
 - **Background jobs** read slow photos without holding the request.
@@ -225,7 +349,12 @@ D built what the doctor and the administrator see, and kept to one rule: the scr
 
 - A clinician has not reviewed the rules, the known gaps or the rule-set versions.
 - A native Hindi and Odia speaker has not reviewed the translated wording, including the text-message templates.
-- Text messages are off until a Twilio account is set up and, for India, the sender and templates are registered.
+- Text messages are off until TextBee is set up. They leave from an ordinary phone SIM, so your carrier's SMS limits apply, a phone that is off or has no signal sends nothing, and in India bulk or automated texts may need the sender and templates registered. "Sent" means TextBee accepted the message, not that it was delivered.
+- Speech to text with Sarvam has been tried on first real recordings and worked. Translation with Sarvam has been tested with stand-ins only and still needs a try with a real key. Neither has had a long run with real Hindi and Odia speakers.
+- The desktop installer is unsigned and has not been installed on a second computer with the internet off.
+- Local AI models have not been tried with real reports, so Hindi and Odia quality is unknown.
+- The new questions and their Hindi and Odia wording need clinician and native-speaker review.
+- Conversion of records to and from existing hospital systems and the national ABHA health-record format is planned but not built.
 - Reading photos with Tesseract has not been tried on a real photo.
 - The new intake flow has not been tried end to end against the real server.
 - Screen-reader and colour-contrast checks need a person in a real browser.

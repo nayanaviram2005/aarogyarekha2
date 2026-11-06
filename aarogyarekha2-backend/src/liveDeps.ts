@@ -16,7 +16,8 @@ import { makePlatformAdmin } from './admin/platform.js';
 import { makeVisitFlow } from './visits/store.js';
 import { makeStatusSms } from './sms/notify.js';
 import { makeSmsStore } from './sms/store.js';
-import { makeMockSender, makeTwilioSender } from './sms/twilio.js';
+import { makeMockSender } from './sms/sender.js';
+import { makeTextbeeSender } from './sms/textbee.js';
 import { makeReferralBoard } from './referral/board.js';
 import { makeHistoryStore } from './history/store.js';
 import { makeNotesStore } from './notes/store.js';
@@ -49,11 +50,11 @@ export function makePool(config: Config): pg.Pool {
 
 function smsDeps(config: Config, pool: pg.Pool): Pick<Deps, 'statusSms' | 'smsInbound'> {
   const store = makeSmsStore({ query: (sql, p) => pool.query(sql, p as unknown[]) });
-  const twilio = config.sms.provider === 'twilio' ? makeTwilioSender({ accountSid: config.sms.accountSid, authToken: config.sms.authToken, from: config.sms.from, messagingServiceSid: config.sms.messagingServiceSid }) : null;
-  const sender = twilio?.configured ? twilio : makeMockSender();
+  const textbee = config.sms.provider === 'textbee' ? makeTextbeeSender({ baseUrl: config.sms.baseUrl, apiKey: config.sms.apiKey, deviceId: config.sms.deviceId }) : null;
+  const sender = textbee?.configured ? textbee : makeMockSender();
   return {
-    statusSms: makeStatusSms(store, sender, config.sms.defaultCountry),
-    ...(twilio?.configured && config.sms.authToken && config.sms.webhookUrl ? { smsInbound: { store, authToken: config.sms.authToken, webhookUrl: config.sms.webhookUrl } } : {}),
+    statusSms: makeStatusSms(store, sender, config.sms.defaultCountry, config.consentRequired.includes('status_messages')),
+    ...(textbee?.configured && config.sms.webhookSecret ? { smsInbound: { store, secret: config.sms.webhookSecret, defaultCountry: config.sms.defaultCountry } } : {}),
   };
 }
 
@@ -187,7 +188,7 @@ export function makeLiveDeps(config: Config, pool: pg.Pool): Deps {
           if (rows.length === 0) return [];
           const ids = rows.map(r => r.id as string);
           const [qi, rv, as, dc] = await Promise.all([
-            sb.from('queue_items').select('encounter_id, urgency_code, status, entered_at').in('encounter_id', ids),
+            sb.from('queue_items').select('encounter_id, urgency_code, status, entered_at, assigned_doctor, handed_off_at, released_at').in('encounter_id', ids),
             sb.from('review_actions').select('assessment_id').in('encounter_id', ids).in('action', ['approve', 'override_urgency']),
             sb.from('triage_assessments').select('id, encounter_id, version, urgency_code, note').in('encounter_id', ids).order('version', { ascending: false }),
             sb.from('documents').select('id, encounter_id, kind, mime_type, original_filename').in('encounter_id', ids).eq('scan_status', 'clean').order('created_at', { ascending: true }),
@@ -220,6 +221,7 @@ export function makeLiveDeps(config: Config, pool: pg.Pool): Deps {
               vulnerable: note.vulnerable === true,
               queueStatus: q?.status ?? null, waitingSince: q?.entered_at ?? r.submitted_at ?? r.created_at ?? null,
               assessmentVersion: a?.version ?? null,
+              assignedDoctorId: q?.assigned_doctor ?? null, handedOffAt: q?.handed_off_at ?? null, releasedAt: q?.released_at ?? null,
               documents: docsBy.get(r.id) ?? [],
             };
           });
@@ -236,7 +238,7 @@ export function makeLiveDeps(config: Config, pool: pg.Pool): Deps {
             sb.from('vitals').select(VITAL_COLS).eq('encounter_id', id).order('measured_at'),
             sb.from('triage_assessments').select('id, version, created_at, urgency_code, note').eq('encounter_id', id).order('version', { ascending: false }).limit(1),
             sb.from('info_requests').select('field_code, question_text, status, answer_text').eq('encounter_id', id).order('created_at'),
-            sb.from('queue_items').select('urgency_code, status, entered_at').eq('encounter_id', id).maybeSingle(),
+            sb.from('queue_items').select('urgency_code, status, entered_at, assigned_doctor, handed_off_at, released_at').eq('encounter_id', id).maybeSingle(),
             sb.from('review_actions').select('id, action, assessment_id, reviewer_id, from_urgency_code, to_urgency_code, reason, created_at').eq('encounter_id', id).order('created_at'),
           ]);
           for (const r of [pat, sym, vit, asm, fu, qi, rv]) if (r.error) throw new Error(r.error.message);
@@ -409,6 +411,7 @@ export function makeLiveDeps(config: Config, pool: pg.Pool): Deps {
     vision: makeVision(envForTask(config.ai, 'VISION')),
     adminStore: token => makeAdminStore(client(token)),
     ...smsDeps(config, pool),
+    aiOpinionWaitMs: config.AI_OPINION_WAIT_MS ?? (envForTask(config.ai, 'TRIAGE').AI_PROVIDER === 'local' ? 60000 : 10000),
     visitFlow: makeVisitFlow({ query: (sql, p) => pool.query(sql, p as unknown[]) }),
     memberAdmin: makeMemberAdmin({ query: (sql, p) => pool.query(sql, p as unknown[]) }),
     platformAdmin: makePlatformAdmin({ query: (sql, p) => pool.query(sql, p as unknown[]) }),
@@ -475,6 +478,7 @@ export function makeLiveDeps(config: Config, pool: pg.Pool): Deps {
       return { id: r.rows[0].id as string };
     },
     async logExternalRun(a) {
+      if (!a.consentId) return;
       await pool.query(
         'insert into public.external_signal_runs (encounter_id, provider, model, consent_id, deidentified, sent_fields, status, reliability_passed) values ($1,$2,$3,$4,true,$5::jsonb,$6,false)',
         [a.encounterId, a.provider, a.model, a.consentId, JSON.stringify({ purpose: a.purpose ?? 'translation', items: a.items, chars: a.chars }), a.status]);

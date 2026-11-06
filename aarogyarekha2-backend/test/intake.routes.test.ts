@@ -59,7 +59,7 @@ const writer = (_t: string, _u: string): UserWriter => ({
 });
 
 const approved = { ...RULESET_DRAFT, status: 'approved' as const };
-const make = async (over: Partial<Deps> = {}) => {
+const make = async (over: Partial<Deps> = {}, cfg: { consentRequired?: readonly string[] } = {}) => {
   const deps: Deps = {
     verifyToken: async t => (t === 'clinician' || t === 'outsider' ? { userId: 'u-' + t } : null),
     userReader: reader,
@@ -75,7 +75,7 @@ const make = async (over: Partial<Deps> = {}) => {
     audit: async e => { if (s.auditFails) throw new Error('audit down'); s.audits.push(e); },
     ...over,
   };
-  return buildApp({ allowedOrigins: [] }, deps);
+  return buildApp({ allowedOrigins: [], ...cfg }, deps);
 };
 type App = Awaited<ReturnType<typeof make>>;
 const call = (app: App, method: 'GET' | 'POST' | 'PUT', url: string, payload?: unknown, token: string | null = 'clinician') =>
@@ -84,6 +84,32 @@ const call = (app: App, method: 'GET' | 'POST' | 'PUT', url: string, payload?: u
 beforeEach(() => {
   s = { consent: true, encounters: new Map([[E, encRow()]]), symptoms: [], vitals: [], ctx: new Map(), infos: [], consents: [], assessCalls: [], audits: [], auditFails: false, writerCalls: [],
         facts: { birth_date: '1990-01-01', age_years_reported: null, sex: 'male', pregnancyOngoing: false } };
+});
+
+describe('consent screens switched off by setting', () => {
+  const off = { consentRequired: ['referral_sharing'] };
+  it('starts an encounter and saves entries with no consent recorded, when triage consent is not asked', async () => {
+    s.consent = false; s.encounters.clear();
+    const app = await make({}, off);
+    const r = await call(app, 'POST', '/encounters', { patientId: P, chiefComplaint: 'cough' });
+    expect(r.statusCode).toBe(201); expect(s.encounters.size).toBe(1);
+    const id = [...s.encounters.keys()][0]!;
+    expect((await call(app, 'POST', `/encounters/${id}/symptoms`, { text: 'fever' })).statusCode).toBe(201);
+  });
+  it('still refuses when triage consent is asked, even if others are off', async () => {
+    s.consent = false; s.encounters.clear();
+    const r = await call(await make({}, { consentRequired: ['referral_sharing', 'care_triage'] }), 'POST', '/encounters', { patientId: P, chiefComplaint: 'cough' });
+    expect(r.statusCode).toBe(403); expect(s.encounters.size).toBe(0);
+  });
+  it('the referral-sharing check is never switched off', async () => {
+    const app = await make({}, { consentRequired: [] });
+    const me = await call(app, 'GET', '/me');
+    expect(me.json().consentRequired).toEqual(['referral_sharing']);
+  });
+  it('tells the screens what is asked, so they can hide the rest', async () => {
+    expect((await call(await make({}, off), 'GET', '/me')).json().consentRequired).toEqual(['referral_sharing']);
+    expect((await call(await make(), 'GET', '/me')).json().consentRequired).toEqual(['care_triage', 'referral_sharing', 'external_ai_processing', 'reminders', 'status_messages', 'research_deidentified']);
+  });
 });
 
 describe('consent gate (server-side)', () => {
@@ -393,11 +419,12 @@ describe('questions that fit the patient', () => {
     s.facts = { birth_date: '1990-01-01', age_years_reported: null, sex: 'male', pregnancyOngoing: false };
     s.encounters.set(E, encRow({ chief_complaint_original: 'stomach pain since yesterday' }));
   });
-  const app = (o: { ai?: boolean; rules?: boolean } = {}) => make({
+  const app = (o: { ai?: boolean; rules?: boolean; hang?: boolean; waitMs?: number } = {}) => make({
+    ...(o.waitMs !== undefined ? { aiOpinionWaitMs: o.waitMs } : {}),
     ...(o.rules === false ? {} : { loadRuleSet: async () => PROPA }),
     assess: async args => { s.assessCalls.push(args); const decision = triage(args.input, PROPA); return { assessmentId: 'a1', version: 1, decision, queueUrgency: decision.urgencyCode, downgradeSuggested: false, ruleSet: PROPA }; },
     userReader: t => ({ ...reader(t), getConsents: async () => (withConsent ? [consent] : []) as never, getEncounterSummary: async () => ({ symptoms: [{ id: 's1', text_original: 'pain in the stomach', text_translated: null, lang: 'en', duration_value: 1, duration_unit: 'days', severity: 5, created_at: '2026-10-06T09:00:00Z' }] }) as never }),
-    translator: { name: o.ai === false ? 'mock' : 'claude', model: 'm', generate: async r => { askedCandidates = r.user; return { text: reply, provider: 'claude', model: 'm' }; } },
+    translator: { name: o.ai === false ? 'mock' : 'claude', model: 'm', generate: async r => { askedCandidates = r.user; if (o.hang) await new Promise<void>(() => {}); return { text: reply, provider: 'claude', model: 'm' }; } },
   });
   const go = async (a: App) => { await call(a, 'POST', `/encounters/${E}/vitals`, { kind: 'temperature_c', value: 36.8 }); return (await call(a, 'POST', `/encounters/${E}/assess`)).json(); };
   const codes = (b: { followUps: { fieldCode: string }[] }) => b.followUps.map(f => f.fieldCode);
@@ -431,6 +458,50 @@ describe('questions that fit the patient', () => {
   it('a sign answered yes that was not on the list still sets the priority', async () => {
     const a = await app(); await call(a, 'PUT', `/encounters/${E}/triage-inputs`, { signs: { overdose_poisoning_or_self_harm: true } });
     const b = await go(a); expect(b.tier).toBe(1);
+  });
+  it('a slow AI is not waited for: the assessment comes back from the rules alone, and says the AI was unavailable', async () => {
+    const a = await app({ hang: true, waitMs: 60 }); const t0 = Date.now();
+    const b = await go(a);
+    expect(Date.now() - t0).toBeLessThan(2000);
+    expect(b.aiOpinion.status).toBe('unavailable'); expect(b.questionsFrom).toBe('topics'); expect(b.tier).toBeGreaterThanOrEqual(1);
+    expect(codes(b)).toContain('sign.unconscious_or_convulsing_now'); expect(codes(b).some(x => x.startsWith('sign.'))).toBe(true);
+  });
+  it('a fast AI inside the wait still takes part', async () => {
+    const b = await go(await app({ waitMs: 5000 })); expect(b.aiOpinion.status).toBe('ok'); expect(b.questionsFrom).toBe('ai');
+  });
+  it('a wait of zero means wait for the AI however long it takes', async () => {
+    const b = await go(await app({ waitMs: 0 })); expect(b.aiOpinion.status).toBe('ok');
+  });
+  it('the questions still open are kept when the next assessment has no AI answer, and answered ones are not asked again', async () => {
+    reply = JSON.stringify({ tier: 4, reason: 'Routine.', ask: ['sudden_severe_abdominal_or_back_pain', 'upper_belly_pain_through_to_back', 'painful_hard_lump_in_groin'] });
+    const a = await app(); const first = await go(a);
+    const open1 = codes(first).filter(x => x.startsWith('sign.'));
+    expect(open1).toEqual(expect.arrayContaining(['sign.upper_belly_pain_through_to_back', 'sign.painful_hard_lump_in_groin']));
+    const answered = 'sudden_severe_abdominal_or_back_pain';
+    await call(a, 'PUT', `/encounters/${E}/triage-inputs`, { signs: { [answered]: false } });
+    withConsent = false;
+    const second = (await call(a, 'POST', `/encounters/${E}/assess`)).json(); const open2 = codes(second).filter(x => x.startsWith('sign.'));
+    expect(second.questionsFrom).toBe('topics');
+    for (const x of open1) if (x !== `sign.${answered}`) expect(open2, x).toContain(x);
+    expect(open2).not.toContain(`sign.${answered}`);
+    const stillOpen = s.infos.filter(i => i.status === 'open').map(i => i.fieldCode);
+    expect(stillOpen).toEqual(expect.arrayContaining(['sign.upper_belly_pain_through_to_back', 'sign.painful_hard_lump_in_groin']));
+  });
+  it('pressing assess again without answering does not swap the list', async () => {
+    const a = await app(); const first = await go(a); withConsent = false;
+    const again = (await call(a, 'POST', `/encounters/${E}/assess`)).json();
+    const set = (b: { followUps: { fieldCode: string }[] }) => codes(b).filter(x => x.startsWith('sign.')).sort();
+    expect(set(again)).toEqual(set(first));
+  });
+  it('once seven questions are answered the list closes: no new questions come back, round after round', async () => {
+    const a = await app(); await go(a); const seven = ['unconscious_or_convulsing_now', 'severe_respiratory_distress', 'sudden_severe_abdominal_or_back_pain', 'pain_right_lower_belly', 'belly_hard_and_very_tender', 'upper_belly_pain_through_to_back', 'painful_hard_lump_in_groin'];
+    await call(a, 'PUT', `/encounters/${E}/triage-inputs`, { signs: Object.fromEntries(seven.map(x => [x, false])) });
+    for (let i = 0; i < 3; i++) { const b = (await call(a, 'POST', `/encounters/${E}/assess`)).json(); expect(codes(b).filter(x => x.startsWith('sign.')), `round ${i}`).toEqual([]); }
+  });
+  it('a yes on a question still sets the priority when the list is closed', async () => {
+    const a = await app(); await go(a);
+    await call(a, 'PUT', `/encounters/${E}/triage-inputs`, { signs: { unconscious_or_convulsing_now: true, severe_respiratory_distress: false, sudden_severe_abdominal_or_back_pain: false, pain_right_lower_belly: false, belly_hard_and_very_tender: false, upper_belly_pain_through_to_back: false, painful_hard_lump_in_groin: false } });
+    expect((await call(a, 'POST', `/encounters/${E}/assess`)).json().tier).toBe(1);
   });
   it('the list is capped, and the audit says where the questions came from', async () => {
     const b = await go(await app({ rules: true })); expect(b.followUps.length).toBeLessThanOrEqual(15);

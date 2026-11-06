@@ -13,12 +13,12 @@ const sym = (id: string, text: string, lang: string | null, translated: string |
 const consent = (purpose: string, over: Partial<ConsentBrief> = {}): ConsentBrief => ({ id: 'c-' + purpose, purpose, granted_at: '2026-10-06T08:00:00Z', revoked_at: null, expires_at: null, ...over });
 
 interface World {
-  enc: EncounterRow; symptoms: ReturnType<typeof sym>[]; consents: ConsentBrief[]; triageConsent: boolean; gen: Generate; sentToAi: { user: string }[]; runs: { status: string; items: number; chars: number; consentId: string }[]; runFails: boolean;
+  enc: EncounterRow; symptoms: ReturnType<typeof sym>[]; consents: ConsentBrief[]; triageConsent: boolean; gen: Generate; sentToAi: { user: string }[]; runs: { status: string; items: number; chars: number; consentId?: string }[]; runFails: boolean;
   savedComplaint: string[]; savedSymptoms: { id: string; text: string }[][]; audits: AuditEvent[]; saveFails: boolean;
 }
 let w: World;
 
-const make = async () => {
+const make = async (over: Partial<Deps> = {}) => {
   const reader = (t: string): UserReader => ({
     getPatient: async () => (t === 'clinician' ? patient : null), getIdentifiers: async () => [], getEncounter: async id => (t === 'clinician' && id === E ? w.enc : null), getVitals: async () => [], listPatients: async () => [], getQueue: async () => [],
     getEncounterSummary: async () => (t === 'clinician' ? ({ encounter: w.enc, patient: {} as never, symptoms: w.symptoms, vitals: [], triageContext: {}, assessment: null, followUps: [], queue: null, reviews: [] } as EncounterSummary) : null),
@@ -37,6 +37,7 @@ const make = async () => {
     logExternalRun: async a => { if (w.runFails) throw new Error('db down'); w.runs.push({ status: a.status, items: a.items, chars: a.chars, consentId: a.consentId }); },
     readText: async () => ({ engine: 'mock', engineVersion: null, text: '', confidence: 1, language: null }), finishUpload: async () => {}, failUpload: async () => {}, saveExtraction: async () => ({ extractionId: 'x' }),
     audit: async e => { w.audits.push(e); },
+    ...over,
   };
   return buildApp({ allowedOrigins: [] }, deps);
 };
@@ -153,5 +154,21 @@ describe('failures', () => {
   it('a failure while saving is a plain error', async () => {
     w.saveFails = true;
     expect((await post(await make())).statusCode).toBeGreaterThanOrEqual(400);
+  });
+});
+
+describe('any Indian language through Sarvam', () => {
+  const sarvam = (seen: { from: string; text: string }[]) => ({ textTranslator: { name: 'sarvam' as const, model: 'sarvam-translate:v1', supported: true, translate: async (a: { text: string; from: string }) => { seen.push(a); return `${a.text.match(/\[\[NAME_\d+\]\]/g)?.join(' ') ?? 'Patient'} has fever for three days`; } } });
+  it('translates Tamil and Bengali as well as Hindi, grouped by language, and leaves English alone', async () => {
+    w.enc = encRow({ language: 'ta' }); w.symptoms = [sym('s1', 'kaichal', 'ta'), sym('s2', 'jor', 'bn'), sym('s3', 'fever', 'en'), sym('s4', 'bukhar', 'hi')];
+    const seen: { from: string; text: string }[] = [];
+    const r = await post(await make(sarvam(seen)));
+    expect(r.statusCode).toBe(200); expect(r.json()).toMatchObject({ translated: 4, provider: 'sarvam' });
+    expect(seen.map(x => x.from).sort()).toEqual(['bn', 'hi', 'ta', 'ta']); expect(w.sentToAi).toHaveLength(0);
+  });
+  it('without Sarvam a Tamil entry is still left alone', async () => {
+    w.enc = encRow({ language: 'ta', chief_complaint_original: 'kaichal' }); w.symptoms = [sym('s1', 'kaichal', 'ta')];
+    const r = await post(await make());
+    expect(r.json()).toMatchObject({ translated: 0, nothingToDo: true });
   });
 });

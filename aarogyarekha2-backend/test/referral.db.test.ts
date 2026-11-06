@@ -43,7 +43,7 @@ beforeAll(async () => {
 describe('a valid send', () => {
   it('freezes the bundle and checksum, and moves the referral, encounter and queue entry together', async () => {
     const { e, a, r } = await make();
-    const res = await send(U.nurse, r, a);
+    const res = await send(U.doctor, r, a);
     expect(res).toMatchObject({ referralId: r, status: 'requested', sha256: SHA, toFacilityId: F2 });
     const row = await referral(r);
     expect(row).toMatchObject({ status: 'requested', sha: SHA });
@@ -61,20 +61,20 @@ describe('a valid send', () => {
   });
   it('the audit trail names the sender', async () => {
     const { r, a } = await make();
-    await send(U.nurse, r, a);
+    await send(U.doctor, r, a);
     const au = await rows(`select actor_user_id from public.audit_events where entity_type = 'referrals' and entity_id = $1 order by id desc limit 1`, [r]);
-    expect(au[0].actor_user_id).toBe(U.nurse);
+    expect(au[0].actor_user_id).toBe(U.doctor);
   });
   it('the content cannot be changed once sent', async () => {
     const { r, a } = await make();
-    await send(U.nurse, r, a);
+    await send(U.doctor, r, a);
     expect(await fails(db.query(`update public.referrals set reason_text = 'changed afterwards' where id = $1`, [r]))).not.toBeNull();
     expect(await fails(db.query(`update public.referrals set bundle = '{"resourceType":"Bundle"}'::jsonb where id = $1`, [r]))).not.toBeNull();
   });
 });
 
 describe('who may send', () => {
-  it.each([['a health worker', 'hw'], ['a user with no membership', 'outsider'], ['a doctor at the RECEIVING facility', 'receiver'], ['a doctor at another facility', 'other']] as const)('%s cannot', async (_n, who) => {
+  it.each([['a nurse where the facility has a doctor', 'nurse'], ['a health worker', 'hw'], ['a user with no membership', 'outsider'], ['a doctor at the RECEIVING facility', 'receiver'], ['a doctor at another facility', 'other']] as const)('%s cannot', async (_n, who) => {
     const { r, a } = await make();
     expect(await fails(send(U[who], r, a))).toMatchObject({ code: '42501' });
     expect((await referral(r)).status).toBe('draft');
@@ -84,71 +84,71 @@ describe('who may send', () => {
 describe('the safeguards that cannot be skipped', () => {
   it('refuses when the assessment has not been signed off, with a hint', async () => {
     const { e, r, a } = await make({ reviewed: false });
-    expect(await fails(send(U.nurse, r, a))).toMatchObject({ code: '55000', hint: 'needs_review' });
+    expect(await fails(send(U.doctor, r, a))).toMatchObject({ code: '55000', hint: 'needs_review' });
     expect((await referral(r)).status).toBe('draft');
     expect(await encStatus(e)).toBe('submitted');
   });
   it('refuses when the patient has not consented to sharing, with a hint', async () => {
     const { r, a } = await make({ consent: false });
-    expect(await fails(send(U.nurse, r, a))).toMatchObject({ code: '42501', hint: 'referral_consent' });
+    expect(await fails(send(U.doctor, r, a))).toMatchObject({ code: '42501', hint: 'referral_consent' });
   });
   it('a revoked or expired consent does not count', async () => {
     const { r, a, pt } = await make();
     await db.query(`update public.consents set revoked_at = now() where patient_id = $1`, [pt]);
-    expect(await fails(send(U.nurse, r, a))).toMatchObject({ code: '42501', hint: 'referral_consent' });
+    expect(await fails(send(U.doctor, r, a))).toMatchObject({ code: '42501', hint: 'referral_consent' });
     const m = await make({ consent: false });
     await db.query(`insert into public.consents (patient_id, purpose, given_by, method, notice_version, granted_at, expires_at) values ($1,'referral_sharing','self','paper','v1', now() - interval '2 days', now() - interval '1 day')`, [m.pt]);
-    expect(await fails(send(U.nurse, m.r, m.a))).toMatchObject({ code: '42501', hint: 'referral_consent' });
+    expect(await fails(send(U.doctor, m.r, m.a))).toMatchObject({ code: '42501', hint: 'referral_consent' });
   });
   it('a consent for a DIFFERENT purpose does not count', async () => {
     const { r, a, pt } = await make({ consent: false });
     await db.query(`insert into public.consents (patient_id, purpose, given_by, method, notice_version) values ($1,'care_triage','self','paper','v1')`, [pt]);
-    expect(await fails(send(U.nurse, r, a))).toMatchObject({ code: '42501', hint: 'referral_consent' });
+    expect(await fails(send(U.doctor, r, a))).toMatchObject({ code: '42501', hint: 'referral_consent' });
   });
   it('refuses a stale assessment (a newer one exists)', async () => {
     const { e, r, a } = await make();
     await db.query(`insert into public.triage_assessments (id, encounter_id, version, rule_set_id, basis, urgency_code, note, input_fingerprint, engine_version) values ($1,$2,2,$3,'rules_engine','red','{}'::jsonb,'fp2','test')`, [randomUUID(), e, RS]);
-    expect(await fails(send(U.nurse, r, a))).toMatchObject({ code: '40001' });
+    expect(await fails(send(U.doctor, r, a))).toMatchObject({ code: '40001' });
   });
   it('a newer assessment that has NOT been reviewed cannot be referred, even by id', async () => {
     const { e, r } = await make();
     const a2 = randomUUID();
     await db.query(`insert into public.triage_assessments (id, encounter_id, version, rule_set_id, basis, urgency_code, note, input_fingerprint, engine_version) values ($1,$2,2,$3,'rules_engine','red','{}'::jsonb,'fp2','test')`, [a2, e, RS]);
-    expect(await fails(send(U.nurse, r, a2))).toMatchObject({ code: '55000', hint: 'needs_review' });
+    expect(await fails(send(U.doctor, r, a2))).toMatchObject({ code: '55000', hint: 'needs_review' });
   });
   it.each(['closed', 'cancelled', 'referred', 'draft'])('refuses an encounter that is %s', async st => {
     const { r, a } = await make({ status: st });
-    expect(await fails(send(U.nurse, r, a))).toMatchObject({ code: '55000' });
+    expect(await fails(send(U.doctor, r, a))).toMatchObject({ code: '55000' });
   });
 });
 
 describe('an incomplete or already-sent referral', () => {
   it('refuses with no receiving facility, or with a missing or short reason', async () => {
-    const m1 = await make({ to: null }); expect(await fails(send(U.nurse, m1.r, m1.a))).toMatchObject({ code: '22023' });
-    const m2 = await make({ reason: null }); expect(await fails(send(U.nurse, m2.r, m2.a))).toMatchObject({ code: '22023' });
-    const m3 = await make({ reason: 'too short' }); expect(await fails(send(U.nurse, m3.r, m3.a))).toMatchObject({ code: '22023' });
+    const m1 = await make({ to: null }); expect(await fails(send(U.doctor, m1.r, m1.a))).toMatchObject({ code: '22023' });
+    const m2 = await make({ reason: null }); expect(await fails(send(U.doctor, m2.r, m2.a))).toMatchObject({ code: '22023' });
+    const m3 = await make({ reason: 'too short' }); expect(await fails(send(U.doctor, m3.r, m3.a))).toMatchObject({ code: '22023' });
   });
   it('refuses a missing or malformed document and checksum', async () => {
     const { r, a } = await make();
-    expect(await fails(send(U.nurse, r, a, null))).toMatchObject({ code: '22023' });
-    expect(await fails(send(U.nurse, r, a, { resourceType: 'Patient' }))).toMatchObject({ code: '22023' });
-    expect(await fails(send(U.nurse, r, a, BUNDLE, 'not-a-hash'))).toMatchObject({ code: '22023' });
-    expect(await fails(send(U.nurse, r, a, BUNDLE, SHA.toUpperCase()))).toMatchObject({ code: '22023' });
+    expect(await fails(send(U.doctor, r, a, null))).toMatchObject({ code: '22023' });
+    expect(await fails(send(U.doctor, r, a, { resourceType: 'Patient' }))).toMatchObject({ code: '22023' });
+    expect(await fails(send(U.doctor, r, a, BUNDLE, 'not-a-hash'))).toMatchObject({ code: '22023' });
+    expect(await fails(send(U.doctor, r, a, BUNDLE, SHA.toUpperCase()))).toMatchObject({ code: '22023' });
   });
   it('cannot be sent twice', async () => {
     const { r, a } = await make();
-    await send(U.nurse, r, a);
-    expect(await fails(send(U.nurse, r, a))).toMatchObject({ code: '55000' });
+    await send(U.doctor, r, a);
+    expect(await fails(send(U.doctor, r, a))).toMatchObject({ code: '55000' });
   });
   it('refuses an unknown referral', async () => {
-    expect(await fails(send(U.nurse, randomUUID(), randomUUID()))).toMatchObject({ code: 'P0002' });
+    expect(await fails(send(U.doctor, randomUUID(), randomUUID()))).toMatchObject({ code: 'P0002' });
   });
 });
 
 describe('integrity and permissions', () => {
   it('a refused send changes nothing at all', async () => {
     const { e, r, a } = await make({ consent: false });
-    await fails(send(U.nurse, r, a));
+    await fails(send(U.doctor, r, a));
     expect((await referral(r)).status).toBe('draft');
     expect((await referral(r)).bundle).toBeNull();
     expect(await encStatus(e)).toBe('submitted');
@@ -157,7 +157,7 @@ describe('integrity and permissions', () => {
   it.each(['authenticated', 'anon'])('the role %s cannot call the function directly', async role => {
     const { r, a } = await make();
     await db.exec(`set role ${role}`);
-    const err = await fails(send(U.nurse, r, a));
+    const err = await fails(send(U.doctor, r, a));
     await db.exec('reset role');
     expect(err!.message).toMatch(/permission denied/i);
     expect((await referral(r)).status).toBe('draft');

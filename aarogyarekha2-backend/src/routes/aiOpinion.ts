@@ -19,7 +19,7 @@ export async function secondOpinion(deps: Deps, req: FastifyRequest, enc: Encoun
   try {
     const consents = await req.reader!.getConsents(enc.patient_id);
     const ai = consents.filter(x => x.purpose === 'care_triage' && isConsentActive([x]))[0];
-    if (!ai?.id) return NO_OPINION('no_consent');
+    if (!ai?.id && deps.consentPolicy?.required('care_triage') !== false) return NO_OPINION('no_consent');
     const [patient, summary] = await Promise.all([req.reader!.getPatient(enc.patient_id), req.reader!.getEncounterSummary(enc.id)]);
     if (!patient || !summary) return NO_OPINION('unavailable');
 
@@ -35,12 +35,12 @@ export async function secondOpinion(deps: Deps, req: FastifyRequest, enc: Encoun
     try { run = await getAiOpinion(t.generate, input, words, sex, known, candidates); }
     catch (err) {
       const status = err instanceof AiError ? (err.kind === 'timeout' ? 'timeout' : err.kind === 'rejected' ? 'rejected' : 'error') : 'error';
-      if (err instanceof AiError && err.kind !== 'not_configured') await deps.logExternalRun({ encounterId: enc.id, consentId: ai.id, provider: t.name, model: t.model, items: 1, chars: 0, status, purpose: 'triage_opinion' }).catch(() => {});
+      if (err instanceof AiError && err.kind !== 'not_configured') await deps.logExternalRun({ encounterId: enc.id, consentId: ai?.id, provider: t.name, model: t.model, items: 1, chars: 0, status, purpose: 'triage_opinion' }).catch(() => {});
       if (err instanceof PiiLeak) req.log.error({ reqId: req.id }, 'AI second opinion blocked: personal details would have been sent');
       else req.log.warn({ reqId: req.id, kind: err instanceof AiError ? err.kind : 'unknown' }, 'AI second opinion unavailable');
       return NO_OPINION(err instanceof AiError && err.kind === 'not_configured' ? 'not_set_up' : 'unavailable');
     }
-    try { await deps.logExternalRun({ encounterId: enc.id, consentId: ai.id, provider: run.served.provider, model: run.served.model, items: 1, chars: run.sentChars, status: 'ok', purpose: 'triage_opinion' }); }
+    try { await deps.logExternalRun({ encounterId: enc.id, consentId: ai?.id, provider: run.served.provider, model: run.served.model, items: 1, chars: run.sentChars, status: 'ok', purpose: 'triage_opinion' }); }
     catch { req.log.error({ reqId: req.id }, 'external run could not be logged; AI opinion not used'); return NO_OPINION('unavailable'); }
     if (!run.opinion) return NO_OPINION('unusable');
     return { status: 'ok', tier: run.opinion.tier, reason: run.opinion.reason, ask: run.opinion.ask, phrasing: run.opinion.phrasing, provider: run.served.provider, model: run.served.model };
@@ -48,6 +48,17 @@ export async function secondOpinion(deps: Deps, req: FastifyRequest, enc: Encoun
     req.log.warn({ reqId: req.id, err: (err as Error).message }, 'AI second opinion could not run');
     return NO_OPINION('unavailable');
   }
+}
+
+export async function secondOpinionWithin(waitMs: number | undefined, deps: Deps, req: FastifyRequest, enc: EncounterRow, input: TriageInput, sex: string | null | undefined, candidates: Candidate[] = []): Promise<AiSecondOpinion> {
+  const run = secondOpinion(deps, req, enc, input, sex, candidates);
+  run.catch(() => {});
+  if (!waitMs || waitMs <= 0) return run;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const tooSlow = new Promise<AiSecondOpinion>(resolve => {
+    timer = setTimeout(() => { req.log.warn({ reqId: req.id, waitMs }, 'AI second opinion too slow; continuing with the rules alone'); resolve(NO_OPINION('unavailable')); }, waitMs);
+  });
+  try { return await Promise.race([run, tooSlow]); } finally { if (timer) clearTimeout(timer); }
 }
 
 export function compareWithRules(ai: AiSecondOpinion, log: { layer: string; tier: Tier }[]) {

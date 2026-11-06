@@ -16,7 +16,7 @@ const WEBM = Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 1, 2, 3, 4]);
 interface World { enc: EncounterRow; consents: ConsentBrief[]; triageConsent: boolean; transcribe: Transcribe; calls: { bytes: number; mime: string; language?: string }[]; runs: { status: string; chars: number; purpose?: string }[]; runFails: boolean; audits: AuditEvent[]; supported: boolean; noTranscriber: boolean; roles: string[]; sarvamTranslate: ((text: string) => Promise<string>) | null; sentToTranslator: string[] }
 let w: World;
 
-const make = async () => {
+const make = async (cfg: { consentRequired?: readonly string[] } = {}) => {
   const reader = (t: string): UserReader => ({
     getPatient: async () => (t === 'clinician' ? patient : null), getIdentifiers: async () => [], getEncounter: async id => (t === 'clinician' && id === E ? w.enc : null), getVitals: async () => [], listPatients: async () => [], getQueue: async () => [],
     getEncounterSummary: async () => null, getMe: async () => ({ displayName: null, memberships: w.roles.map(role => ({ facilityId: F, facilityName: null, facilityType: null, role })) }), listFacilities: async () => [], getFacility: async () => null, getReferral: async () => null, listReferrals: async () => [], getConsents: async () => w.consents, getNames: async () => ({}),
@@ -33,7 +33,7 @@ const make = async () => {
     readText: async () => ({ engine: 'mock', engineVersion: null, text: '', confidence: 1, language: null }), finishUpload: async () => {}, failUpload: async () => {}, saveExtraction: async () => ({ extractionId: 'x' }),
     audit: async e => { w.audits.push(e); },
   };
-  return buildApp({ allowedOrigins: [] }, deps);
+  return buildApp({ allowedOrigins: [], ...cfg }, deps);
 };
 type App = Awaited<ReturnType<typeof make>>;
 
@@ -205,5 +205,25 @@ describe('English translation of the transcript', () => {
     w.transcribe = async () => ({ text: 'bukhar', language: 'hi', provider: 'sarvam', model: 'm' });
     w.sarvamTranslate = async () => 'fever';
     expect((await post(await make(), WEBM, { language: 'hi' })).json().translation).toMatchObject({ text: 'fever' });
+  });
+});
+
+describe('outside-AI consent switched off by setting', () => {
+  it('turns a recording into text with no agreement recorded', async () => {
+    w.consents = [consent('care_triage')];
+    const r = await post(await make({ consentRequired: ['referral_sharing'] }));
+    expect(r.statusCode).toBe(200); expect(w.calls).toHaveLength(1);
+    expect(w.runs).toHaveLength(1);
+  });
+  it('inside an encounter the call is still logged, without a consent id', async () => {
+    w.consents = [];
+    const app = await make({ consentRequired: ['referral_sharing'] });
+    const f = form(WEBM);
+    const r = await app.inject({ method: 'POST', url: `/encounters/${E}/transcribe`, payload: f.payload, headers: { ...f.headers, authorization: 'Bearer clinician' } });
+    expect(r.statusCode).toBe(200); expect(w.runs).toEqual([{ status: 'ok', chars: WEBM.length, purpose: 'transcription' }]);
+  });
+  it('is still refused when outside-AI consent is asked and missing', async () => {
+    w.consents = [consent('care_triage')];
+    expect((await post(await make({ consentRequired: ['external_ai_processing'] }))).statusCode).toBe(403); expect(w.calls).toHaveLength(0);
   });
 });

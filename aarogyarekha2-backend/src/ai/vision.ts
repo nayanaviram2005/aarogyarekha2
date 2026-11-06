@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { checkNonDiagnostic } from '../guard/nonDiagnostic.js';
-import { AiError, postJson, withModel, type AiEnvValues, type ProviderName } from './provider.js';
+import { AiError, DEFAULT_LOCAL_URL, postJson, withModel, type AiEnvValues, type ProviderName } from './provider.js';
 
 export type VisionMime = 'image/jpeg' | 'image/png' | 'image/webp' | 'application/pdf';
 export interface VisionRow { name: string; value: string; unit: string | null; referenceRange: string | null; flag: 'low' | 'high' | 'abnormal' | 'normal' | null }
@@ -18,6 +18,19 @@ const Row = z.object({
   flag: z.enum(['low', 'high', 'abnormal', 'normal']).nullable().optional(),
 });
 const Reply = z.object({ rows: z.array(z.unknown()), identity: z.unknown().optional() });
+
+const FLAG_WORDS: Record<string, VisionRow['flag']> = {
+  low: 'low', l: 'low', lo: 'low', ll: 'low', '↓': 'low', 'below range': 'low', 'critical low': 'low',
+  high: 'high', h: 'high', hi: 'high', hh: 'high', '↑': 'high', 'above range': 'high', 'critical high': 'high',
+  abnormal: 'abnormal', abn: 'abnormal', a: 'abnormal', '*': 'abnormal', critical: 'abnormal', 'out of range': 'abnormal',
+  normal: 'normal', n: 'normal', 'within range': 'normal', 'in range': 'normal',
+};
+const readFlag = (v: unknown): VisionRow['flag'] => (typeof v === 'string' ? FLAG_WORDS[v.trim().toLowerCase().replace(/[.\s]+$/, '')] ?? null : null);
+const tidyRow = (item: unknown): unknown => {
+  if (!item || typeof item !== 'object') return item;
+  const r = item as Record<string, unknown>;
+  return { ...r, value: typeof r.value === 'number' && Number.isFinite(r.value) ? String(r.value) : r.value, flag: readFlag(r.flag) };
+};
 const Ident = z.object({
   name: z.string().max(80).nullable().optional(), ageYears: z.number().nullable().optional(), sex: z.string().nullable().optional(),
   birthDate: z.string().nullable().optional(), phone: z.string().max(30).nullable().optional(),
@@ -46,7 +59,7 @@ export function parseVisionReply(text: string, withIdentity = false): { rows: Vi
   catch { throw new AiError('bad_response', 'The outside AI service sent a reply that could not be used.'); }
   const rows: VisionRow[] = []; let dropped = 0;
   for (const item of raw.rows.slice(0, MAX_ROWS * 2)) {
-    const p = Row.safeParse(item);
+    const p = Row.safeParse(tidyRow(item));
     if (!p.success) { dropped++; continue; }
     const r: VisionRow = { name: clean(p.data.name), value: clean(p.data.value), unit: p.data.unit ? clean(p.data.unit) : null, referenceRange: p.data.referenceRange ? clean(p.data.referenceRange) : null, flag: p.data.flag ?? null };
     if (!r.name || !r.value || !checkNonDiagnostic(`${r.name} ${r.unit ?? ''} ${r.referenceRange ?? ''}`).allowed) { dropped++; continue; }
@@ -75,14 +88,15 @@ export function cleanIdentity(raw: unknown): VisionIdentity {
 const IMAGES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
 export function makeVision(env: Partial<AiEnvValues>, fetchImpl: typeof fetch = fetch): Vision {
-  const v = makeVisionOnce(env, fetchImpl); const fallback = env.AI_FALLBACK_MODEL?.trim();
+  const v = makeVisionOnce(env, fetchImpl); const fallback = env.AI_PROVIDER === 'local' ? undefined : env.AI_FALLBACK_MODEL?.trim();
   const sameProvider = fallback && v.supported ? makeVisionOnce(withModel(env, fallback), fetchImpl) : null;
-  const fp = env.AI_FALLBACK_PROVIDER && env.AI_FALLBACK_PROVIDER !== env.AI_PROVIDER ? makeVisionOnce({ ...env, AI_PROVIDER: env.AI_FALLBACK_PROVIDER, AI_FALLBACK_MODEL: undefined, AI_FALLBACK_PROVIDER: undefined }, fetchImpl) : null;
+  const fb = env.AI_FALLBACK_PROVIDER === 'none' ? undefined : env.AI_FALLBACK_PROVIDER;
+  const fp = fb && fb !== env.AI_PROVIDER ? makeVisionOnce({ ...env, AI_PROVIDER: fb, AI_FALLBACK_MODEL: undefined, AI_FALLBACK_PROVIDER: undefined }, fetchImpl) : null;
   if (!sameProvider && !fp) return v;
   return { ...v, read: async a => {
     try { return await v.read(a); }
     catch (e) {
-      if (!(e instanceof AiError && e.kind === 'busy')) throw e;
+      if (!(e instanceof AiError && (e.kind === 'busy' || (v.name === 'local' && (e.kind === 'network' || e.kind === 'timeout'))))) throw e;
       if (sameProvider) { try { return await sameProvider.read(a); } catch (e2) { if (!(e2 instanceof AiError && e2.kind === 'busy')) throw e2; } }
       if (fp && fp.supported && fp.accepts(a.mime)) { try { return await fp.read(a); } catch (e3) { if (!(e3 instanceof AiError && e3.kind === 'busy')) throw e3; } }
       throw e;
@@ -91,7 +105,7 @@ export function makeVision(env: Partial<AiEnvValues>, fetchImpl: typeof fetch = 
 }
 
 function makeVisionOnce(env: Partial<AiEnvValues>, fetchImpl: typeof fetch): Vision {
-  const name = env.AI_PROVIDER ?? 'mock'; const timeout = Math.max(env.AI_TIMEOUT_MS ?? 30000, 45000);
+  const name = env.AI_PROVIDER ?? 'mock'; const timeout = Math.max(env.AI_TIMEOUT_MS ?? 30000, name === 'local' ? 120000 : 45000);
   const done = (text: string, model: string, identity = false): VisionRead => ({ ...parseVisionReply(text, identity), provider: name, model });
   const off = (model = ''): Vision => ({ name, model, supported: false, accepts: () => false, read: async () => { throw new AiError('not_configured', 'The selected AI service is not set up to read images.'); } });
 
@@ -123,12 +137,12 @@ function makeVisionOnce(env: Partial<AiEnvValues>, fetchImpl: typeof fetch): Vis
     } };
   }
 
-  const key = (name === 'openai' ? env.OPENAI_API_KEY : env.OPENROUTER_API_KEY)?.trim(); const model = (name === 'openai' ? env.OPENAI_MODEL : env.OPENROUTER_MODEL)?.trim();
+  const key = name === 'local' ? 'none' : (name === 'openai' ? env.OPENAI_API_KEY : env.OPENROUTER_API_KEY)?.trim(); const model = (name === 'local' ? env.LOCAL_AI_MODEL : name === 'openai' ? env.OPENAI_MODEL : env.OPENROUTER_MODEL)?.trim();
   if (!key || !model) return off(model);
-  const url = name === 'openai' ? 'https://api.openai.com/v1/chat/completions' : 'https://openrouter.ai/api/v1/chat/completions';
+  const url = name === 'local' ? `${(env.LOCAL_AI_URL ?? DEFAULT_LOCAL_URL).replace(/\/+$/, '')}/chat/completions` : name === 'openai' ? 'https://api.openai.com/v1/chat/completions' : 'https://openrouter.ai/api/v1/chat/completions';
   return { name, model, supported: true, accepts: m => IMAGES.has(m), read: async ({ bytes, mime, identity }) => {
       const prompt = identity ? PROMPT_WITH_IDENTITY : PROMPT;
-    const j = await postJson(fetchImpl, url, { authorization: `Bearer ${key}` },
+    const j = await postJson(fetchImpl, url, name === 'local' ? {} : { authorization: `Bearer ${key}` },
       { model, temperature: 0, [name === 'openai' ? 'max_completion_tokens' : 'max_tokens']: 4096, response_format: { type: 'json_object' },
         messages: [{ role: 'user', content: [{ type: 'text', text: prompt }, { type: 'image_url', image_url: { url: `data:${mime};base64,${bytes.toString('base64')}` } }] }] }, timeout, env.AI_RETRY_AFTER_MS);
     const text = (j as { choices?: { message?: { content?: string } }[] }).choices?.[0]?.message?.content;

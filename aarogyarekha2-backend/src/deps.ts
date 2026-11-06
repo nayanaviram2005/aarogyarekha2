@@ -42,6 +42,7 @@ export interface QueueEntry {
   queueStatus: string | null; waitingSince: string | null; assessmentVersion: number | null;
   engineTier: number | null;
   reviewed: boolean;
+  assignedDoctorId?: string | null; handedOffAt?: string | null; releasedAt?: string | null;
   documents?: QueueDocument[];
 }
 export interface QueueDocument { id: string; name: string | null; mimeType: string; kind: string }
@@ -90,7 +91,7 @@ export interface EncounterSummary {
     signals: { signal_code: string; kind: string; source: string; weight: number | null; display_text: string | null }[];
   };
   followUps: { field_code: string | null; question_text: string; status: string; answer_text: string | null }[];
-  queue: { urgency_code: string; status: string; entered_at: string } | null;
+  queue: { urgency_code: string; status: string; entered_at: string; assigned_doctor?: string | null; handed_off_at?: string | null; released_at?: string | null } | null;
   reviews: { id: string; action: string; assessment_id: string | null; reviewer_id: string; reviewer_name: string | null; from_urgency_code: string | null; to_urgency_code: string | null; reason: string | null; created_at: string }[];
 }
 
@@ -156,8 +157,15 @@ export interface NotesStore {
 
 export type VisitOutcome = 'treated_here' | 'sent_home' | 'did_not_wait' | 'referred';
 export interface DoneRow { encounterId: string; facilityId: string; patientRef: string; patientName: string | null; sex: string | null; urgencyCode: string | null; outcome: VisitOutcome | null; finishedAt: string; by: string | null; waitedMinutes: number | null }
-export class VisitError extends Error { constructor(public readonly kind: 'forbidden' | 'not_found' | 'review_first' | 'taken' | 'state' | 'invalid' | 'not_set_up', message: string) { super(message); } }
+export class VisitError extends Error { constructor(public readonly kind: 'forbidden' | 'not_found' | 'review_first' | 'taken' | 'handed_elsewhere' | 'off_duty' | 'state' | 'invalid' | 'not_set_up', message: string) { super(message); } }
+export interface ScheduleDay { weekday: number; starts: string; ends: string }
+export interface DoctorLoad { userId: string; name: string | null; role: string; onDuty: boolean; switchOn?: boolean; inHours?: boolean | null; open: { total: number; red: number; orange: number; yellow: number; green: number } }
 export interface VisitFlow {
+  handOff(a: { actor: string; encounterId: string; doctorId: string }): Promise<{ doctorId: string }>;
+  doctors(actor: string, facilityId: string): Promise<DoctorLoad[]>;
+  setOnDuty(a: { actor: string; facilityId: string; onDuty: boolean }): Promise<boolean>;
+  getSchedule(actor: string, facilityId: string): Promise<ScheduleDay[]>;
+  setSchedule(a: { actor: string; facilityId: string; days: ScheduleDay[] }): Promise<number>;
   callIn(a: { actor: string; encounterId: string }): Promise<{ status: string }>;
   complete(a: { actor: string; encounterId: string; outcome: Exclude<VisitOutcome, 'referred'> }): Promise<{ outcome: VisitOutcome; queueStatus: string }>;
   done(facilityIds: string[], hours: number): Promise<DoneRow[]>;
@@ -264,14 +272,15 @@ export interface Deps {
   sendReferral(args: SendReferralArgs): Promise<SendReferralResult>;
   translator: { name: ProviderName; model: string; generate: Generate };
   saveSymptomTranslations(items: { id: string; text: string }[]): Promise<void>;
-  logExternalRun(a: { encounterId: string; consentId: string; provider: string; model: string; items: number; chars: number; status: 'ok' | 'error' | 'timeout' | 'rejected'; purpose?: 'translation' | 'transcription' | 'triage_opinion' | 'vision_extraction' }): Promise<void>;
+  logExternalRun(a: { encounterId: string; consentId?: string; provider: string; model: string; items: number; chars: number; status: 'ok' | 'error' | 'timeout' | 'rejected'; purpose?: 'translation' | 'transcription' | 'triage_opinion' | 'vision_extraction' }): Promise<void>;
   referralBoard?: (token: string, userId: string) => ReferralBoard;
   history?: (token: string, userId: string) => HistoryStore;
   vitalHistory?: (token: string) => VitalHistoryStore;
   labHistory?: (token: string) => LabHistoryStore;
   notes?: (token: string, userId: string) => NotesStore;
   statusSms?: StatusSms;
-  smsInbound?: { store: SmsStore; authToken: string; webhookUrl: string };
+  aiOpinionWaitMs?: number;
+  smsInbound?: { store: SmsStore; secret: string; defaultCountry: string };
   visitFlow?: VisitFlow;
   memberAdmin?: MemberAdmin;
   platformAdmin?: PlatformAdmin;
@@ -284,6 +293,7 @@ export interface Deps {
   trainingStore?: TrainingStore;
   vision?: Vision;
   textTranslator?: import('./ai/sarvamTranslate.js').TextTranslator;
+  consentPolicy?: import('./intake/consentPolicy.js').ConsentPolicy;
   transcriber?: { name: ProviderName; model: string; supported: boolean; transcribe: Transcribe };
   readText: ReadText;
   finishUpload(a: { documentId: string; sha256: string; sizeBytes: number }): Promise<void>;

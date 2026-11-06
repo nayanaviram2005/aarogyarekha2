@@ -14,6 +14,7 @@ export interface Me {
   userId: string;
   displayName: string | null;
   isPlatformAdmin?: boolean;
+  consentRequired?: string[];
   memberships: { facilityId: string; facilityName: string | null; facilityType: string | null; role: string }[];
 }
 
@@ -30,6 +31,7 @@ export interface QueueEntry {
   queueStatus: string | null; waitingSince: string | null; assessmentVersion: number | null;
   engineTier: number | null;
   reviewed: boolean;
+  assignedDoctorId?: string | null; handedOffAt?: string | null; releasedAt?: string | null;
   order?: QueueOrder;
   documents?: QueueDocument[];
 }
@@ -67,7 +69,7 @@ export interface EncounterSummary {
     signals: { signal_code: string; kind: string; source: string; weight: number | null; display_text: string | null }[];
   };
   followUps: { field_code: string | null; question_text: string; status: string; answer_text: string | null }[];
-  queue: { urgency_code: UrgencyCode; status: string; entered_at: string } | null;
+  queue: { urgency_code: UrgencyCode; status: string; entered_at: string; assigned_doctor?: string | null; handed_off_at?: string | null; released_at?: string | null } | null;
   consentActive: boolean | null;
   reviews: ReviewRecord[];
 }
@@ -182,6 +184,18 @@ export interface ExtractedField {
 export interface Extraction { id: string; documentId: string; engine: string; status: 'pending' | 'completed' | 'failed'; language: string | null; averageConfidence: number | null; error: string | null; createdAt: string; fields: ExtractedField[] }
 export type OcrLanguage = 'en' | 'hi' | 'or';
 
+export interface DbConnection { kind: 'postgres' | 'mysql' | 'sqlserver'; host: string; port?: number; database: string; user: string; password: string; ssl: boolean }
+export interface RecordSample { columns: string[]; rows: Record<string, string | number | null>[]; totalRows?: number; kind?: string; delimiter?: string; problems?: string[] }
+export interface ConversionLoss { row: number; field: string; column: string; reason: string; value?: string }
+export interface ConversionReport { mapping: string; rowsRead: number; rowsConverted: number; rowsSkipped: number; patients: number; encounters: number; observations: number; unmappedColumns: string[]; losses: ConversionLoss[]; lossCounts: Record<string, number> }
+export interface ConvertResult { bundle: unknown; report: ConversionReport }
+export interface AbdmCheck { id?: string; valid: boolean; issues: { severity: 'error' | 'warning'; where: string; message: string }[]; note: string }
+export interface AbdmDocumentsResult { documents: unknown[]; skipped: { encounter: string; reason: string }[]; validation: AbdmCheck[]; validatedAgainstAbdm: false }
+export interface ImportPatientsResult { created: { sourceId: string; id: string; publicRef: string }[]; skipped: { sourceId: string; name?: string; reason: string }[]; visitsNotImported: number; note: string }
+
+export interface ScheduleDay { weekday: number; starts: string; ends: string }
+export interface DoctorLoad { userId: string; name: string | null; role: string; onDuty: boolean; switchOn?: boolean; inHours?: boolean | null; open: { total: number; red: number; orange: number; yellow: number; green: number } }
+
 export interface Api {
   health(): Promise<boolean>;
   me(): Promise<Me>;
@@ -247,6 +261,17 @@ export interface Api {
   notes(encounterId: string): Promise<ReviewerNote[]>;
   addNote(encounterId: string, body: { kind: NoteKind; body?: string; assessmentId?: string }): Promise<{ id: string }>;
   analytics(days: 7 | 30 | 90): Promise<AnalyticsView>;
+  handOff(encounterId: string, doctorId: string): Promise<void>;
+  doctors(facilityId: string): Promise<DoctorLoad[]>;
+  setDuty(facilityId: string, onDuty: boolean): Promise<boolean>;
+  getSchedule(facilityId: string): Promise<ScheduleDay[]>;
+  setSchedule(facilityId: string, days: ScheduleDay[]): Promise<void>;
+  csvSample(csv: string): Promise<RecordSample>;
+  sqlSample(connection: DbConnection, query: string): Promise<RecordSample>;
+  convertCsv(mapping: unknown, csv: string): Promise<ConvertResult>;
+  convertSql(mapping: unknown, connection: DbConnection, query: string): Promise<ConvertResult>;
+  abdmDocuments(body: { bundle: unknown; organizationName: string; authorName: string; licenceNumber?: string }): Promise<AbdmDocumentsResult>;
+  importPatients(bundle: unknown, facilityId: string): Promise<ImportPatientsResult>;
   documents(encounterId: string): Promise<DocumentMeta[]>;
   readRecord(file: File, language?: OcrLanguage, aiConsent?: boolean): Promise<RecordPreview>;
   recordContext(encounterId: string): Promise<RecordContext>;

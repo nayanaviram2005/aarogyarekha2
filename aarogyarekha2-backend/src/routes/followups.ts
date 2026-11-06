@@ -55,7 +55,10 @@ export function registerFollowupRoutes(c: RouteCtx, h: RouteHelpers): void {
 
     const consents = await req.reader!.getConsents(f.patient_id).catch(() => undefined);
     if (consents === undefined) return fail(reply, 502, 'transient', 'Consent could not be checked. Try again.');
-    const rc = consents.find(x => x.purpose === 'reminders' && isConsentActive([x]));
+    let rc: { id?: string | null } | undefined = consents.find(x => x.purpose === 'reminders' && isConsentActive([x]));
+    if (!rc?.id && c.consentPolicy.required('reminders') === false) {
+      rc = await h.writerFor(req).recordConsent({ patientId: f.patient_id, purpose: 'reminders', givenBy: 'representative', method: 'digital', noticeVersion: 'facility-setting-not-asked' }).catch(() => undefined);
+    }
     if (!rc?.id) return fail(reply, 403, 'forbidden', 'The patient has not agreed to reminders. Record that consent first.');
 
     const dueAt = body.data.dueAt ?? f.next_due_at;

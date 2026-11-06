@@ -15,7 +15,7 @@ export function registerViewRoutes(c: RouteCtx): void {
     try { me = await req.reader!.getMe(); } catch (err) { req.log.warn({ reqId: req.id, err: (err as Error).message }, 'profile could not be loaded'); }
     if (me === undefined) return fail(reply, 502, 'transient', 'Your profile could not be loaded. Try again.');
     const isPlatformAdmin = deps.platformAdmin ? await deps.platformAdmin.isPlatform(req.user!.userId).catch(() => false) : false;
-    return reply.send({ userId: req.user!.userId, aal: req.user!.aal ?? 'aal1', mfaRequired: c.mfaRequired, isPlatformAdmin, ...me });
+    return reply.send({ userId: req.user!.userId, aal: req.user!.aal ?? 'aal1', mfaRequired: c.mfaRequired, consentRequired: c.consentPolicy.list(), isPlatformAdmin, ...me });
   });
 
   app.get('/patients', { preHandler: authenticate }, async (req, reply) => {

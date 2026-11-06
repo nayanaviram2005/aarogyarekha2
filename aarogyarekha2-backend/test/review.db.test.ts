@@ -55,9 +55,9 @@ describe('who may review', () => {
     const { e, a } = await make();
     expect(await fails(review(u, e, a, 'approve'))).toMatchObject({ code: '42501' });
   });
-  it('a nurse and a doctor can', async () => {
+  it('a nurse can approve and a doctor can change the priority', async () => {
     const m = await make(); expect((await review(U.nurse, m.e, m.a, 'approve')).action).toBe('approve');
-    const n = await make(); expect((await review(U.doctor, n.e, n.a, 'approve')).action).toBe('approve');
+    const n = await make(); expect((await review(U.doctor, n.e, n.a, 'override_urgency', 'red', 'Looks worse on examination')).action).toBe('override_urgency');
   });
 });
 
@@ -71,10 +71,10 @@ describe('approve', () => {
     expect(await queue(e)).toEqual({ urgency_code: 'orange', status: 'in_review' });
     expect(await status(e)).toBe('in_review');
   });
-  it('cannot be approved twice, even by someone else', async () => {
+  it('cannot be approved twice', async () => {
     const { e, a } = await make();
     await review(U.nurse, e, a, 'approve');
-    expect(await fails(review(U.doctor, e, a, 'approve'))).toMatchObject({ code: '23505' });
+    expect(await fails(review(U.nurse, e, a, 'approve'))).toMatchObject({ code: '23505' });
     expect(await actions(e)).toHaveLength(1);
   });
   it('is refused when a newer assessment exists (the reviewer saw an old one), and works against the new one', async () => {
@@ -92,7 +92,7 @@ describe('approve', () => {
     const a2 = randomUUID();
     await db.query(`insert into public.triage_assessments (id, encounter_id, version, rule_set_id, basis, urgency_code, note, input_fingerprint, engine_version)
                     values ($1, $2, 2, $3, 'rules_engine', 'red', '{}'::jsonb, 'fp2', 'test')`, [a2, e, RS]);
-    expect((await review(U.doctor, e, a2, 'approve')).action).toBe('approve');
+    expect((await review(U.nurse, e, a2, 'approve')).action).toBe('approve');
   });
 });
 
@@ -199,7 +199,7 @@ describe('recordReview: database errors become the right plain failures', () => 
     expect(await kind(recordReview(pool(), { reviewerId: U.doctor, encounterId: m.e, assessmentId: m.a, action: 'override_urgency', toUrgency: 'green', reason: 'Patient is comfortable and talking' }))).toBe('confirm_downgrade');
     expect(await kind(recordReview(pool(), { reviewerId: U.doctor, encounterId: m.e, assessmentId: m.a, action: 'override_urgency', toUrgency: 'orange', reason: 'Patient is comfortable and talking' }))).toBe('invalid');
     await recordReview(pool(), { reviewerId: U.nurse, encounterId: m.e, assessmentId: m.a, action: 'approve' });
-    expect(await kind(recordReview(pool(), { reviewerId: U.doctor, encounterId: m.e, assessmentId: m.a, action: 'approve' }))).toBe('already_reviewed');
+    expect(await kind(recordReview(pool(), { reviewerId: U.nurse, encounterId: m.e, assessmentId: m.a, action: 'approve' }))).toBe('already_reviewed');
     const c = await make('orange', 'floor', 'closed');
     expect(await kind(recordReview(pool(), { reviewerId: U.nurse, encounterId: c.e, assessmentId: c.a, action: 'approve' }))).toBe('wrong_state');
   });
@@ -207,5 +207,13 @@ describe('recordReview: database errors become the right plain failures', () => 
     const m = await make('orange');
     const err = await recordReview(pool(), { reviewerId: U.hw, encounterId: m.e, assessmentId: m.a, action: 'approve' }).catch(x => x as ReviewError) as ReviewError;
     expect(err.message).not.toMatch(/membership|facility_id|public\./);
+  });
+});
+
+describe('the first sign-off is the nurse’s', () => {
+  it('a doctor cannot approve where the facility has a nurse, with no change to the queue', async () => {
+    const { e, a } = await make();
+    expect(await fails(review(U.doctor, e, a, 'approve'))).toMatchObject({ code: '42501' });
+    expect((await rows(`select count(*)::int n from public.review_actions where encounter_id = $1`, [e]))[0].n).toBe(0);
   });
 });

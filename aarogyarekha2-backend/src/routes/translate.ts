@@ -3,9 +3,10 @@ import { AiError } from '../ai/provider.js';
 import { PiiLeak } from '../ai/redact.js';
 import { translateToEnglish, type SourceLanguage, type TranslateItem } from '../ai/translate.js';
 import { translateItemsWithSarvam } from '../ai/sarvamTranslate.js';
+import { STT_LANGUAGES } from '../ai/stt.js';
 import { isConsentActive } from '../intake/consent.js';
 
-const isSource = (l: string | null | undefined): l is SourceLanguage => l === 'hi' || l === 'or';
+const isLegacy = (l: string | null | undefined): l is SourceLanguage => l === 'hi' || l === 'or';
 
 export function registerTranslateRoutes(c: RouteCtx, h: RouteHelpers): void {
   const { app, deps, authenticate, fail } = c;
@@ -17,41 +18,41 @@ export function registerTranslateRoutes(c: RouteCtx, h: RouteHelpers): void {
     const consents = await req.reader!.getConsents(enc.patient_id).catch(() => undefined);
     if (consents === undefined) return fail(reply, 502, 'transient', 'Consent could not be checked. Try again.');
     const ai = consents.filter(x => x.purpose === 'care_triage' && isConsentActive([x]))[0];
-    if (!ai?.id) return fail(reply, 403, 'forbidden', 'No active consent for triage is recorded for this patient. Record it first, or read the original text.');
+    if (!ai?.id && deps.consentPolicy?.required('care_triage') !== false) return fail(reply, 403, 'forbidden', 'No active consent for triage is recorded for this patient. Record it first, or read the original text.');
 
     const [patient, summary] = await Promise.all([req.reader!.getPatient(enc.patient_id), req.reader!.getEncounterSummary(enc.id)]).catch(() => [undefined, undefined] as const);
     if (!patient || !summary) return fail(reply, 502, 'transient', 'The record could not be loaded. Try again.');
 
-    const byLang: Record<SourceLanguage, TranslateItem[]> = { hi: [], or: [] };
-    const complaintLang = isSource(enc.language) ? enc.language : null;
-    if (complaintLang && enc.chief_complaint_original && !enc.chief_complaint_translated) byLang[complaintLang].push({ id: 'complaint', text: enc.chief_complaint_original });
-    for (const s of summary.symptoms) if (isSource(s.lang) && !s.text_translated) byLang[s.lang].push({ id: s.id, text: s.text_original });
-    const todo = byLang.hi.length + byLang.or.length;
+    const sarvam = deps.textTranslator?.supported ? deps.textTranslator : null;
+    const isSource = (l: string | null | undefined): l is string => (sarvam ? !!l && l !== 'en' && l !== 'auto' && STT_LANGUAGES.has(l) : isLegacy(l));
+    const byLang = new Map<string, TranslateItem[]>();
+    const queue = (lang: string, item: TranslateItem) => { const list = byLang.get(lang) ?? []; list.push(item); byLang.set(lang, list); };
+    if (isSource(enc.language) && enc.chief_complaint_original && !enc.chief_complaint_translated) queue(enc.language, { id: 'complaint', text: enc.chief_complaint_original });
+    for (const s of summary.symptoms) if (isSource(s.lang) && !s.text_translated) queue(s.lang, { id: s.id, text: s.text_original });
+    const todo = [...byLang.values()].reduce((n, l) => n + l.length, 0);
     if (todo === 0) return reply.send({ translated: 0, rejected: 0, nothingToDo: true, provider: deps.translator.name, model: deps.translator.model, machineTranslation: true });
 
-    const sarvam = deps.textTranslator?.supported ? deps.textTranslator : null;
     let served: { provider: string; model: string } = sarvam ? { provider: sarvam.name, model: sarvam.model } : { provider: deps.translator.name, model: deps.translator.model };
     const generate: typeof deps.translator.generate = async q => { const x = await deps.translator.generate(q); served = { provider: x.provider, model: x.model }; return x; };
     const known = { names: [patient.full_name], identifiers: [patient.public_ref, patient.phone] };
     let translated = 0; let rejected = 0; let status: 'ok' | 'error' | 'timeout' | 'rejected' = 'ok'; let sentItems = 0; let sentChars = 0;
     const symptomOut: { id: string; text: string }[] = []; let complaintOut: string | null = null;
     try {
-      for (const lang of ['hi', 'or'] as const) {
-        const items = byLang[lang]; if (items.length === 0) continue;
-        const o = sarvam ? await translateItemsWithSarvam(sarvam, items, lang, known) : await translateToEnglish(generate, items, lang, known);
+      for (const [lang, items] of byLang) {
+        const o = sarvam ? await translateItemsWithSarvam(sarvam, items, lang, known) : await translateToEnglish(generate, items, lang as SourceLanguage, known);
         sentItems += o.sentItems; sentChars += o.sentChars; rejected += o.rejected.length;
         for (const [id, text] of o.translated) { translated++; if (id === 'complaint') complaintOut = text; else symptomOut.push({ id, text }); }
       }
     } catch (err) {
       status = err instanceof AiError ? (err.kind === 'timeout' ? 'timeout' : err.kind === 'rejected' ? 'rejected' : 'error') : 'error';
-      if (sentItems > 0 || err instanceof AiError) await deps.logExternalRun({ encounterId: enc.id, consentId: ai.id, provider: served.provider, model: served.model, items: sentItems, chars: sentChars, status }).catch(() => {});
+      if (sentItems > 0 || err instanceof AiError) await deps.logExternalRun({ encounterId: enc.id, consentId: ai?.id, provider: served.provider, model: served.model, items: sentItems, chars: sentChars, status }).catch(() => {});
       if (err instanceof PiiLeak) { req.log.error({ reqId: req.id }, 'translation blocked: personal details would have been sent'); return fail(reply, 500, 'exception', 'The text was blocked from leaving because it may contain personal details. Nothing was sent.'); }
       if (err instanceof AiError && err.kind === 'not_configured') return fail(reply, 503, 'not-supported', 'The translation service is not set up. The original text is shown.');
       req.log.error({ reqId: req.id, kind: err instanceof AiError ? err.kind : 'unknown' }, 'translation failed');
       return fail(reply, 502, 'transient', 'The translation service could not be used. The original text is shown. Try again later.');
     }
 
-    try { await deps.logExternalRun({ encounterId: enc.id, consentId: ai.id, provider: served.provider, model: served.model, items: sentItems, chars: sentChars, status: 'ok' }); }
+    try { await deps.logExternalRun({ encounterId: enc.id, consentId: ai?.id, provider: served.provider, model: served.model, items: sentItems, chars: sentChars, status: 'ok' }); }
     catch (err) { req.log.error({ reqId: req.id, err: (err as Error).message }, 'external run could not be logged'); return fail(reply, 503, 'transient', 'The outside service call could not be recorded, so the translation was not saved. Try again.'); }
 
     try {

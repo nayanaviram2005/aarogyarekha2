@@ -22,7 +22,7 @@ export function registerVoiceRoutes(c: RouteCtx, h: RouteHelpers): void {
     const consents = await req.reader!.getConsents(t.patientId).catch(() => undefined);
     if (consents === undefined) return fail(reply, 502, 'transient', 'Consent could not be checked. Try again.');
     const ai = consents.filter(x => x.purpose === 'external_ai_processing' && isConsentActive([x]))[0];
-    if (!ai?.id) return fail(reply, 403, 'forbidden', 'The patient has not consented to an outside AI service hearing their voice. Record that consent first, or type the complaint.');
+    if (!ai?.id && deps.consentPolicy?.required('external_ai_processing') !== false) return fail(reply, 403, 'forbidden', 'The patient has not consented to an outside AI service hearing their voice. Record that consent first, or type the complaint.');
 
     let buf: Buffer | null = null; let truncated = false; let langRaw: string | undefined;
     try {
@@ -41,7 +41,7 @@ export function registerVoiceRoutes(c: RouteCtx, h: RouteHelpers): void {
     const mime = sniffAudio(buf);
     if (!mime) return fail(reply, 400, 'invalid', 'This is not a supported audio recording.');
 
-    const consentId = ai.id;
+    const consentId = ai?.id;
     const ledger = (status: 'ok' | 'error' | 'timeout' | 'rejected') => t.encounterId
       ? deps.logExternalRun({ encounterId: t.encounterId, consentId, provider: stt.name, model: stt.model, items: 1, chars: buf!.length, status, purpose: 'transcription' })
       : Promise.resolve();

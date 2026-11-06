@@ -19,6 +19,11 @@ const make = async () => {
   const visitFlow: VisitFlow = {
     callIn: async a => { w.calls.push({ op: 'callIn', a }); if (w.fail) throw w.fail; return { status: 'in_review' }; },
     complete: async a => { w.calls.push({ op: 'complete', a }); if (w.fail) throw w.fail; return { outcome: a.outcome, queueStatus: a.outcome === 'treated_here' ? 'seen' : a.outcome === 'sent_home' ? 'closed' : 'no_show' }; },
+    handOff: async a => { w.calls.push({ op: 'handOff', a }); if (w.fail) throw w.fail; return { doctorId: a.doctorId }; },
+    doctors: async (actor, facilityId) => { w.calls.push({ op: 'doctors', a: { actor, facilityId } }); if (w.fail) throw w.fail; return [{ userId: 'd1', name: 'Dr Rao', role: 'doctor', onDuty: true, open: { total: 1, red: 1, orange: 0, yellow: 0, green: 0 } }]; },
+    getSchedule: async (actor, facilityId) => { w.calls.push({ op: 'getSchedule', a: { actor, facilityId } }); if (w.fail) throw w.fail; return [{ weekday: 1, starts: '09:00', ends: '13:00' }]; },
+    setSchedule: async a => { w.calls.push({ op: 'setSchedule', a }); if (w.fail) throw w.fail; return a.days.length; },
+    setOnDuty: async a => { w.calls.push({ op: 'setOnDuty', a }); if (w.fail) throw w.fail; return a.onDuty; },
     done: async (f, hours) => { w.calls.push({ op: 'done', a: { f, hours } }); return [doneRow]; },
   };
   const deps = {
@@ -28,7 +33,7 @@ const make = async () => {
   return buildApp({ allowedOrigins: [], requireMfa: w.requireMfa }, deps);
 };
 type App = Awaited<ReturnType<typeof make>>;
-const call = (app: App, method: 'GET' | 'POST', url: string, token: string | null, body?: object) => app.inject({ method, url, ...(body ? { payload: body } : {}), headers: token ? { authorization: `Bearer ${token}` } : {} });
+const call = (app: App, method: 'GET' | 'POST' | 'PUT', url: string, token: string | null, body?: object) => app.inject({ method, url, ...(body ? { payload: body } : {}), headers: token ? { authorization: `Bearer ${token}` } : {} });
 
 beforeEach(() => { w = { members: { nurse: [mem('nurse')], nurse1: [mem('nurse')], hw: [mem('health_worker')], admin: [mem('facility_admin')] }, calls: [], fail: null, requireMfa: false, auditLog: [], absent: false, hidden: false }; });
 
@@ -93,5 +98,80 @@ describe('before the migration is applied', () => {
   it('every visit route answers a clear 503 and not a crash', async () => {
     const app = await make(); w.fail = new VisitError('not_set_up', 'x');
     expect((await call(app, 'POST', `/encounters/${E}/call-in`, 'hw')).statusCode).toBe(503); expect((await call(app, 'POST', `/encounters/${E}/complete`, 'nurse', { outcome: 'sent_home' })).statusCode).toBe(503);
+  });
+});
+
+const D1 = '44444444-4444-4444-8444-444444444444';
+
+describe('handing a patient to a doctor', () => {
+  it('passes the chosen doctor and the caller to the database and records it', async () => {
+    const r = await call(await make(), 'POST', `/encounters/${E}/hand-off`, 'nurse', { doctorId: D1 });
+    expect(r.statusCode).toBe(200); expect(r.json()).toEqual({ encounterId: E, doctorId: D1 }); expect(w.calls[0]).toEqual({ op: 'handOff', a: { actor: 'u-nurse', encounterId: E, doctorId: D1 } });
+    expect(w.auditLog.find(a => a.entityType === 'hand_off')).toMatchObject({ action: 'update', outcome: 'success', details: { doctor: D1 } });
+  });
+  it('needs a login, a doctor id, a record the caller can see, and no extra fields', async () => {
+    const app = await make();
+    expect((await call(app, 'POST', `/encounters/${E}/hand-off`, null, { doctorId: D1 })).statusCode).toBe(401);
+    expect((await call(app, 'POST', `/encounters/${E}/hand-off`, 'nurse', {})).statusCode).toBe(400); expect((await call(app, 'POST', `/encounters/${E}/hand-off`, 'nurse', { doctorId: 'x' })).statusCode).toBe(400);
+    expect((await call(app, 'POST', `/encounters/${E}/hand-off`, 'nurse', { doctorId: D1, extra: 1 })).statusCode).toBe(400); expect(w.calls).toEqual([]);
+    w.hidden = true; expect((await call(await make(), 'POST', `/encounters/${E}/hand-off`, 'nurse', { doctorId: D1 })).statusCode).toBe(404);
+  });
+  it('turns each refusal into plain words', async () => {
+    const app = await make(); const go = () => call(app, 'POST', `/encounters/${E}/hand-off`, 'nurse', { doctorId: D1 });
+    w.fail = new VisitError('off_duty', 'x'); const a = await go(); expect(a.statusCode).toBe(409); expect(a.json().issue[0].details.text).toMatch(/off duty/);
+    w.fail = new VisitError('review_first', 'x'); expect((await go()).statusCode).toBe(409);
+    w.fail = new VisitError('taken', 'x'); expect((await go()).statusCode).toBe(409);
+    w.fail = new VisitError('forbidden', 'x'); expect((await go()).statusCode).toBe(403);
+    w.fail = new VisitError('invalid', 'x'); expect((await go()).statusCode).toBe(400);
+  });
+  it('another doctor’s patient says so when called in', async () => {
+    w.fail = new VisitError('handed_elsewhere', 'x'); const r = await call(await make(), 'POST', `/encounters/${E}/call-in`, 'nurse'); expect(r.statusCode).toBe(409); expect(r.json().issue[0].details.text).toMatch(/another doctor/);
+  });
+});
+
+describe('the doctor list and the duty switch', () => {
+  it('lists the facility’s doctors with their open patients', async () => {
+    const r = await call(await make(), 'GET', `/facilities/${F1}/doctors`, 'nurse');
+    expect(r.statusCode).toBe(200); expect(r.json().doctors[0]).toMatchObject({ name: 'Dr Rao', onDuty: true, open: { total: 1, red: 1 } }); expect(w.calls[0]).toEqual({ op: 'doctors', a: { actor: 'u-nurse', facilityId: F1 } });
+  });
+  it('needs a login and a real facility id, and refuses a stranger', async () => {
+    const app = await make();
+    expect((await call(app, 'GET', `/facilities/${F1}/doctors`, null)).statusCode).toBe(401); expect((await call(app, 'GET', '/facilities/nope/doctors', 'nurse')).statusCode).toBe(400);
+    w.fail = new VisitError('forbidden', 'x'); expect((await call(app, 'GET', `/facilities/${F1}/doctors`, 'nurse')).statusCode).toBe(403);
+  });
+  it('a doctor switches their own duty on and off, and it is recorded', async () => {
+    const r = await call(await make(), 'PUT', '/me/duty', 'nurse', { facilityId: F1, onDuty: false });
+    expect(r.statusCode).toBe(200); expect(r.json()).toEqual({ facilityId: F1, onDuty: false }); expect(w.calls[0]).toEqual({ op: 'setOnDuty', a: { actor: 'u-nurse', facilityId: F1, onDuty: false } });
+    expect(w.auditLog.find(a => a.entityType === 'doctor_duty')).toMatchObject({ details: { onDuty: false } });
+  });
+  it('refuses a bad body and a caller who is not a doctor', async () => {
+    const app = await make();
+    expect((await call(app, 'PUT', '/me/duty', 'nurse', { facilityId: F1 })).statusCode).toBe(400); expect((await call(app, 'PUT', '/me/duty', null, { facilityId: F1, onDuty: true })).statusCode).toBe(401);
+    w.fail = new VisitError('forbidden', 'x'); expect((await call(app, 'PUT', '/me/duty', 'nurse', { facilityId: F1, onDuty: true })).statusCode).toBe(403);
+  });
+});
+
+describe('working hours', () => {
+  const days = [{ weekday: 1, starts: '09:00', ends: '13:00' }, { weekday: 4, starts: '14:30', ends: '18:00' }];
+  it('reads the caller\u2019s own hours', async () => {
+    const r = await call(await make(), 'GET', `/me/schedule?facilityId=${F1}`, 'nurse');
+    expect(r.statusCode).toBe(200); expect(r.json()).toEqual({ facilityId: F1, days: [{ weekday: 1, starts: '09:00', ends: '13:00' }] }); expect(w.calls[0]).toEqual({ op: 'getSchedule', a: { actor: 'u-nurse', facilityId: F1 } });
+  });
+  it('saves the hours and records how many days, not which', async () => {
+    const r = await call(await make(), 'PUT', '/me/schedule', 'nurse', { facilityId: F1, days });
+    expect(r.statusCode).toBe(200); expect(w.calls[0]).toEqual({ op: 'setSchedule', a: { actor: 'u-nurse', facilityId: F1, days } });
+    expect(w.auditLog.find(a => a.entityType === 'doctor_schedule')).toMatchObject({ action: 'update', outcome: 'success', details: { days: 2 } });
+  });
+  it('refuses a missing facility, a bad day, a time that is not HH:MM, an end before the start, an extra field and too many days', async () => {
+    const app = await make(); const put = (body: object) => call(app, 'PUT', '/me/schedule', 'nurse', body);
+    expect((await call(app, 'GET', '/me/schedule', 'nurse')).statusCode).toBe(400); expect((await call(app, 'GET', '/me/schedule?facilityId=nope', 'nurse')).statusCode).toBe(400);
+    for (const bad of [{ days }, { facilityId: F1, days: [{ weekday: 7, starts: '09:00', ends: '10:00' }] }, { facilityId: F1, days: [{ weekday: 1, starts: '9:00', ends: '10:00' }] }, { facilityId: F1, days: [{ weekday: 1, starts: '24:00', ends: '25:00' }] },
+      { facilityId: F1, days: [{ weekday: 1, starts: '10:00', ends: '09:00' }] }, { facilityId: F1, days: [{ weekday: 1, starts: '09:00', ends: '10:00', x: 1 }] }, { facilityId: F1, days: Array.from({ length: 15 }, () => ({ weekday: 1, starts: '09:00', ends: '10:00' })) }, { facilityId: F1, days, extra: 1 }])
+      expect((await put(bad)).statusCode, JSON.stringify(bad).slice(0, 60)).toBe(400);
+    expect(w.calls).toEqual([]);
+  });
+  it('needs a login, and a caller who is not a doctor is refused', async () => {
+    const app = await make(); expect((await call(app, 'PUT', '/me/schedule', null, { facilityId: F1, days })).statusCode).toBe(401); expect((await call(app, 'GET', `/me/schedule?facilityId=${F1}`, null)).statusCode).toBe(401);
+    w.fail = new VisitError('forbidden', 'x'); expect((await call(app, 'PUT', '/me/schedule', 'nurse', { facilityId: F1, days })).statusCode).toBe(403); expect((await call(app, 'GET', `/me/schedule?facilityId=${F1}`, 'nurse')).statusCode).toBe(403);
   });
 });

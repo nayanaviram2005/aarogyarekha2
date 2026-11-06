@@ -24,7 +24,7 @@ import { ScenarioChecklist } from '../components/ScenarioChecklist';
 import { TrendPanel } from '../components/TrendPanel';
 import { FollowupsPanel } from '../components/FollowupsPanel';
 import { VoiceInput } from '../components/VoiceInput';
-import { canReviewAt, canWriteDoctorNoteAt, useMe } from './meContext';
+import { asksConsent, canReviewAt, canWriteDoctorNoteAt, useMe } from './meContext';
 import { RULES_CLINICALLY_VALIDATED } from '../config';
 import { ApiError } from '../lib/api';
 import { AiOpinion } from '../components/AiOpinion';
@@ -39,6 +39,9 @@ import { ReportDetails } from '../components/ReportDetails';
 import { RecordContextPanel } from '../components/RecordContextPanel';
 import { LabTrendsPanel } from '../components/LabTrendsPanel';
 import { HandoverButton } from '../components/HandoverButton';
+import { HandoffPanel } from '../components/HandoffPanel';
+import { useDoctors } from '../lib/useDoctors';
+import { isDoctorAt } from '../lib/roles';
 import { VoiceWalkthrough } from '../components/VoiceWalkthrough';
 import { ageSex, formatTime, isTier, languageLabel, latestVitals, scenarioLabel, TIER_WORD, tierOfUrgency, vitalLabel, vitalUnit } from '../lib/format';
 import type { EncounterSummary, Tier, UrgencyCode } from '../lib/types';
@@ -90,6 +93,9 @@ function Workspace({ summary: s, onChanged }: { summary: EncounterSummary; onCha
   const me = useMe();
   const { refresh: refreshQueue } = useQueue();
   const { t } = useI18n();
+  const directory = useDoctors(api, s.encounter.facility_id, s.queue?.assigned_doctor ?? null);
+  const handsOff = (directory.doctors?.length ?? 0) > 0;
+  const handedToName = s.queue?.assigned_doctor ? directory.doctors?.find(d => d.userId === s.queue?.assigned_doctor)?.name ?? 'a doctor' : null;
 
   const effUrgency = (s.queue?.urgency_code ?? a?.urgency_code ?? null) as UrgencyCode | null;
   const effTier = tierOfUrgency(effUrgency);
@@ -109,7 +115,7 @@ function Workspace({ summary: s, onChanged }: { summary: EncounterSummary; onCha
   async function assess(skipSubmit = false) {
     if (!api) return;
     setAssessing(true); setErr(null);
-    try { if (!skipSubmit && pendingCount > 0) { await submitDrafts(api, s.encounter.id, pending); setDrafts({}); } const r = await api.assess(s.encounter.id); setAiStatus(r.aiOpinion?.status ?? null); setAnsweredSince(0); await onChanged(); }
+    try { if (!skipSubmit && pendingCount > 0) await submitDrafts(api, s.encounter.id, pending); const r = await api.assess(s.encounter.id); setAiStatus(r.aiOpinion?.status ?? null); setAnsweredSince(0); await onChanged(); setDrafts({}); }
     catch (e) { setErr(e as Error); }
     finally { setAssessing(false); }
   }
@@ -135,7 +141,7 @@ function Workspace({ summary: s, onChanged }: { summary: EncounterSummary; onCha
   async function submitAnswers() {
     if (!api || pendingCount === 0) return;
     setSubmitting(true); setSubmitErr(null);
-    try { await submitDrafts(api, s.encounter.id, pending); setDrafts({}); setAnsweredSince(c => c + 1); }
+    try { await submitDrafts(api, s.encounter.id, pending); setAnsweredSince(c => c + 1); }
     catch (er) { setSubmitErr((er as Error).message); setSubmitting(false); return; }
     setSubmitting(false);
     await assess(true);
@@ -143,7 +149,7 @@ function Workspace({ summary: s, onChanged }: { summary: EncounterSummary; onCha
   const vitals = latestVitals(s.vitals);
   const signs = Object.entries(s.triageContext.signs ?? {});
   const jr = journey({ consent: s.consentActive, status: s.encounter.status, hasAssessment: !!a, recorded: s.symptoms.length > 0 || vitals.length > 0 || !!s.encounter.chief_complaint_original,
-    openQuestions: open.length, signedOff: !!currentReview, queueStatus: s.queue?.status ?? null, canReview: canReviewAt(me, s.encounter.facility_id) });
+    openQuestions: open.length, signedOff: !!currentReview, queueStatus: s.queue?.status ?? null, canReview: canReviewAt(me, s.encounter.facility_id), handsOff, handedToName });
   useEffect(() => { setSel(jr.recommended ?? 'visit'); }, [jr.next]);
 
   return (
@@ -272,14 +278,14 @@ function Workspace({ summary: s, onChanged }: { summary: EncounterSummary; onCha
                   {open.length === 0 ? <p className="muted small">Nothing outstanding.</p> : (
                     <ol>{shownQ.map((o, n) => api && (
                       <FollowUpControl key={o.f.field_code} fieldCode={o.f.field_code!} draft={drafts[o.f.field_code!]} onDraft={d => setDraft(o.f.field_code!, d)} question={o.f.question_text} checks={o.f.field_code!.startsWith('sign.') ? checkLabel.get(o.f.field_code!) ?? null : null} translated={questionIn(o.f.field_code!, qLang)} translatedLang={qLang} needsClinician={audience === 'health_worker' && needsClinician(o.f.field_code)}
-                        rank={n + 1} potentialTier={o.p} showEffect={sameEffect === null} disabled={!editable || submitting} />
+                        rank={n + 1} potentialTier={o.p} showEffect={sameEffect === null} disabled={!editable || submitting || assessing} />
                     ))}</ol>
                   )}
                   {open.length > 0 && editable && (
                     <div className="submitbar" role="group" aria-label="Submit answers">
-                      <span className="small" role="status">{pendingCount === 0 ? 'Choose an answer for each question, then submit them together. The patient is assessed again when you submit.' : `${pendingCount} answer${pendingCount === 1 ? '' : 's'} chosen, not yet submitted`}</span>
+                      <span className="small" role="status">{assessing ? 'Your answers are saved. Checking the priority again. This can take a few seconds.' : pendingCount === 0 ? 'Choose an answer for each question, then submit them together. The patient is assessed again when you submit.' : `${pendingCount} answer${pendingCount === 1 ? '' : 's'} chosen, not yet submitted`}</span>
                       <span className="grow" />
-                      {pendingCount > 0 && <button type="button" className="btn btn--small btn--quiet" onClick={() => setDrafts({})} disabled={submitting}>Clear</button>}
+                      {pendingCount > 0 && <button type="button" className="btn btn--small btn--quiet" onClick={() => setDrafts({})} disabled={submitting || assessing}>Clear</button>}
                       <button type="button" className="btn btn--primary" onClick={() => void submitAnswers()} disabled={pendingCount === 0 || submitting || assessing}>{submitting ? 'Submitting…' : assessing ? 'Assessing…' : 'Submit answers'}</button>
                     </div>
                   )}
@@ -314,18 +320,22 @@ function Workspace({ summary: s, onChanged }: { summary: EncounterSummary; onCha
             {a && api && (
               <ReviewPanel api={api} encounterId={s.encounter.id} patientId={s.patient.id} assessmentId={a.id} rulesUrgency={a.urgency_code} effectiveUrgency={effUrgency ?? a.urgency_code}
                 ruleFloor={['floor', 'pregnancy_bp'].includes(a.note.winning.layer)} current={currentReview} reviewerName={me?.displayName ?? null}
-                canReview={canReviewAt(me, s.encounter.facility_id)} disabled={!['submitted', 'in_review'].includes(s.encounter.status) || s.consentActive === false}
+                canReview={canReviewAt(me, s.encounter.facility_id)} changeOnly={isDoctorAt(me, s.encounter.facility_id)} disabled={!['submitted', 'in_review'].includes(s.encounter.status) || s.consentActive === false}
                 onDone={() => void onChanged()} />
             )}
           </>
         )}
         {sel === 'visit' && (
           <>
-            {api && <VisitPanel bare api={api} summary={s} canReview={canReviewAt(me, s.encounter.facility_id)} reviewedCurrent={!!currentReview} onChanged={async () => { await onChanged(); await refreshQueue(); }} />}
-            {!s.queue && s.encounter.status !== 'closed' && s.encounter.status !== 'referred' && <p className="small muted">The visit starts once the patient has a draft priority and a nurse or doctor has signed it off.</p>}
-            {api && <DoctorNotesPanel api={api} encounterId={s.encounter.id} signedOff={!!currentReview || ['referred', 'closed'].includes(s.encounter.status)} canWrite={canWriteDoctorNoteAt(me, s.encounter.facility_id)} disabled={s.consentActive === false} />}
+            {api && (
+              <HandoffPanel api={api} summary={s} signedOff={!!currentReview} directory={directory} onChanged={async () => { await onChanged(); await refreshQueue(); }}
+                withoutDoctor={<>
+                  <VisitPanel bare api={api} summary={s} canReview={canReviewAt(me, s.encounter.facility_id)} reviewedCurrent={!!currentReview} onChanged={async () => { await onChanged(); await refreshQueue(); }} />
+                  {!s.queue && s.encounter.status !== 'closed' && s.encounter.status !== 'referred' && <p className="small muted">The visit starts once the patient has a draft priority and a nurse has signed it off.</p>}
+                </>} />
+            )}
             {a && api && <HandoverButton api={api} encounterId={s.encounter.id} patientLanguage={s.patient.preferred_language} />}
-            {a && api && (
+            {a && api && directory.doctors !== null && !handsOff && (
               <ReferralPanel api={api} encounterId={s.encounter.id} patientId={s.patient.id} effectiveUrgency={(effUrgency ?? a.urgency_code) as UrgencyCode}
                 signedOff={!!currentReview} canReview={canReviewAt(me, s.encounter.facility_id)} disabled={s.consentActive === false} onChanged={() => void onChanged()} />
             )}
@@ -357,6 +367,7 @@ export function reviewSentence(r: { action: string; from_urgency_code: string | 
 
 function ContextPanel({ summary: s }: { summary: EncounterSummary }) {
   const a = s.assessment;
+  const me = useMe();
   return (
     <div style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 16 }}>
       <section><h3 style={{ marginBottom: 8 }}>Patient</h3>
@@ -364,7 +375,7 @@ function ContextPanel({ summary: s }: { summary: EncounterSummary }) {
       <section><h3 style={{ marginBottom: 8 }}>Encounter</h3>
         <dl className="kv"><dt>Status</dt><dd>{s.encounter.status.replace('_', ' ')}</dd><dt>Type</dt><dd>{scenarioLabel(s.encounter.scenario)}</dd><dt>Started</dt><dd>{formatTime(s.encounter.created_at)}</dd>
           <dt>Submitted</dt><dd>{formatTime(s.encounter.submitted_at) || '—'}</dd><dt>Assessed</dt><dd>{a ? formatTime(a.created_at) : '—'}</dd>
-          <dt>Consent</dt><dd>{s.consentActive === true ? <span className="chip chip--ok">Recorded</span> : s.consentActive === false ? <span className="chip chip--warn">Not recorded</span> : 'Unknown'}</dd></dl></section>
+          <dt>Consent</dt><dd>{!asksConsent(me, 'care_triage') ? <span className="chip">Not asked</span> : s.consentActive === true ? <span className="chip chip--ok">Recorded</span> : s.consentActive === false ? <span className="chip chip--warn">Not recorded</span> : 'Unknown'}</dd></dl></section>
       {a && <section><h3 style={{ marginBottom: 8 }}>Rules used</h3>
         <dl className="kv"><dt>Rule set</dt><dd>{a.note.ruleSet.name}</dd><dt>Version</dt><dd>{a.note.ruleSet.version}</dd><dt>Status</dt><dd>{a.note.ruleSet.status}</dd><dt>Validation</dt><dd>{RULES_CLINICALLY_VALIDATED ? 'Clinically validated' : <span className="chip chip--warn">Not clinically validated</span>}</dd></dl></section>}
       {s.reviews.length > 0 && <section><h3 style={{ marginBottom: 8 }}>Review history</h3>

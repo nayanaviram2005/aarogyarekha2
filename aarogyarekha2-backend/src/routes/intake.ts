@@ -6,7 +6,7 @@ import { DbError } from '../deps.js';
 import type { EncounterRow } from '../fhir/project.js';
 import { VITALS, MMHG } from '../fhir/codes.js';
 import { RULESET_EXPANDED } from '../triage/ruleset.expanded.js';
-import { compareWithRules, secondOpinion } from './aiOpinion.js';
+import { compareWithRules, secondOpinionWithin } from './aiOpinion.js';
 import { candidateFloors, QUESTION_MAX, selectRelevantSigns } from '../triage/relevance.js';
 import { triage } from '../triage/engine.js';
 import { buildTriageInput, type TriageContext } from '../intake/input.js';
@@ -27,6 +27,7 @@ export interface RouteCtx {
   mfaRequired: boolean;
   ocrPhotos: 'local' | 'ai' | 'ai_then_local';
   skipAiReaderConsent: boolean;
+  consentPolicy: import('../intake/consentPolicy.js').ConsentPolicy;
   jobs: import('../jobs/queue.js').JobQueue;
 }
 
@@ -219,8 +220,10 @@ export function registerIntakeRoutes(c: RouteCtx): RouteHelpers {
     const sum = rs ? await req.reader!.getEncounterSummary(enc.id).catch(() => null) : null;
     const wordsText = [enc.chief_complaint_translated ?? enc.chief_complaint_original ?? '', ...(sum?.symptoms ?? []).map(x => x.text_translated ?? x.text_original)].join('. ');
     const candidates = rs ? candidateFloors(input, rs, wordsText).map(c => ({ code: c.floor.sign, label: c.floor.label, question: c.floor.question, must: c.must })) : [];
-    const ai = await secondOpinion(deps, req, enc, input, facts.sex, candidates);
-    const relevance = rs ? selectRelevantSigns(input, rs, wordsText, ai.ask) : null;
+    const ai = await secondOpinionWithin(deps.aiOpinionWaitMs, deps, req, enc, input, facts.sex, candidates);
+    const answered = Object.values(input.signs).filter(v => typeof v === 'boolean').length;
+    const stillOpen = rs ? (await w.listOpenInfoCodes(enc.id).catch((): string[] => [])).filter(code => code.startsWith('sign.')).map(code => code.slice(5)) : [];
+    const relevance = rs ? selectRelevantSigns(input, rs, wordsText, ai.ask, answered > 0 ? Math.max(0, QUESTION_MAX - answered) : undefined, stillOpen) : null;
     if (relevance) input.relevantSigns = relevance.signs;
     if (ai.tier != null) input.externalHints = [{ code: 'ai_second_opinion', tier: ai.tier, source: 'external_secondary' }];
 

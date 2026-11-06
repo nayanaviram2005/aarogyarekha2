@@ -6,6 +6,7 @@ import { blankRow, processRow, rowProblem, type CampRow } from '../lib/camp';
 import { LANGUAGES } from '../lib/format';
 import { createOutbox, idbStore, memoryStore, outboxAvailable, type Note, type Outbox } from '../offline/outbox';
 import { useOnline } from '../offline/useOnline';
+import { asksConsent, useMe } from './meContext';
 import { PaneFrame } from './PaneFrame';
 import { useQueue } from './queueContext';
 
@@ -17,6 +18,7 @@ const asRow = (n: Note): CampRow => ({ ...blankRow(n.id), ...(n.data.row as Part
 
 function Offline({ outbox: given }: { outbox?: Outbox }) {
   const { api } = useAuth();
+  const asks = asksConsent(useMe(), 'care_triage');
   const queue = useQueue();
   const online = useOnline();
   const available = !!given || outboxAvailable();
@@ -32,7 +34,7 @@ function Offline({ outbox: given }: { outbox?: Outbox }) {
   useEffect(() => { void reload(); }, [reload]);
 
   async function save() {
-    const bad = rowProblem(draft, witness);
+    const bad = rowProblem(draft, witness, asks);
     if (bad) { setError(bad); return; }
     setError(null);
     try { await outbox.put(crypto.randomUUID(), { row: { ...draft, status: 'todo', message: undefined }, witness: witness.trim() }); setDraft(blankRow('draft')); await reload(); }
@@ -43,7 +45,7 @@ function Offline({ outbox: given }: { outbox?: Outbox }) {
     if (!api || busy) return;
     setBusy(true); setError(null);
     for (const n of notes) {
-      const out = await processRow(api, asRow(n), String(n.data.witness ?? ''));
+      const out = await processRow(api, asRow(n), String(n.data.witness ?? ''), asks);
       if (out.status === 'done') { await outbox.remove(n.id); setMsgs(m => ({ ...m, [n.id]: { text: out.message ?? 'Sent.', ok: true } })); }
       else {
         await outbox.put(n.id, { row: { ...out, status: 'todo' }, witness: n.data.witness }).catch(() => {});
@@ -68,9 +70,11 @@ function Offline({ outbox: given }: { outbox?: Outbox }) {
       <section className="block" aria-label="New offline note">
         <div className="block__head"><h3>New note</h3></div>
         <div className="block__body">
+          {asks && <>
           <p className="small">Read the notice to the person first.</p>
           <blockquote style={{ margin: 0, padding: '8px 12px', borderLeft: '3px solid var(--rule-strong)', background: 'var(--paper)' }}>{NOTICE_TEXT}</blockquote>
           <div className="field" style={{ maxWidth: 320 }}><label htmlFor="off-witness">Witness name</label><input id="off-witness" className="input" value={witness} onChange={e => setWitness(e.target.value)} maxLength={120} /></div>
+          </>}
           <div className="grid2">
             <div className="field"><label htmlFor="off-name">Name</label><input id="off-name" className="input" value={draft.name} onChange={e => set('name', e.target.value)} maxLength={120} /></div>
             <div className="field"><label htmlFor="off-age">Age in years</label><input id="off-age" className="input" inputMode="numeric" value={draft.age} onChange={e => set('age', e.target.value)} /></div>
@@ -79,8 +83,8 @@ function Offline({ outbox: given }: { outbox?: Outbox }) {
             <div className="field"><label htmlFor="off-temp">Temperature °C (optional)</label><input id="off-temp" className="input" inputMode="decimal" value={draft.temperature} onChange={e => set('temperature', e.target.value)} /></div>
           </div>
           <div className="field"><label htmlFor="off-cc">Main complaint, in the person's words</label><textarea id="off-cc" className="textarea" lang={draft.language} value={draft.complaint} onChange={e => set('complaint', e.target.value)} maxLength={2000} /></div>
-          <label className="small"><input type="checkbox" checked={draft.consented} onChange={e => set('consented', e.target.checked)} /> The notice was read to this person and they agreed</label>
-          <label className="small"><input type="checkbox" checked={!!draft.training} disabled={!draft.consented} onChange={e => set('training', e.target.checked)} /> They also agree to an anonymous copy of this case being used to train the triage tool (optional)</label>
+          {asks && <><label className="small"><input type="checkbox" checked={draft.consented} onChange={e => set('consented', e.target.checked)} /> The notice was read to this person and they agreed</label>
+          <label className="small"><input type="checkbox" checked={!!draft.training} disabled={!draft.consented} onChange={e => set('training', e.target.checked)} /> They also agree to an anonymous copy of this case being used to train the triage tool (optional)</label></>}
           <div><button type="button" className="btn btn--primary" onClick={() => void save()}>Save on this computer</button></div>
         </div>
       </section>

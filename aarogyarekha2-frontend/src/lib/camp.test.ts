@@ -21,6 +21,11 @@ describe('rowProblem', () => {
 describe('isBlank', () => { it('a row with nothing typed is blank', () => { expect(isBlank(blankRow('x'))).toBe(true); expect(isBlank(row())).toBe(false); }); });
 
 describe('processRow', () => {
+  it('saves a person with no consent or witness when triage consent is not asked, and records none', async () => {
+    const a = api(); const r = await processRow(a, row({ consented: false, training: true }), '', false);
+    expect(r.status).toBe('done'); expect(a.recordConsent).not.toHaveBeenCalled(); expect(a.createEncounter).toHaveBeenCalled();
+    expect(rowProblem(row({ consented: false }), '', false)).toBeNull();
+  });
   it('does every step in order for a complete row, as a witnessed spoken consent for triage', async () => {
     const a = api(); const order: string[] = [];
     for (const k of ['registerPatient', 'recordConsent', 'createEncounter', 'addVital', 'submit', 'assess']) a[k]!.mockImplementation(async () => { order.push(k); return { id: 'x' }; });

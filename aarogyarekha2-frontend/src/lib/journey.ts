@@ -1,6 +1,6 @@
 export type StepKey = 'checkin' | 'questions' | 'signoff' | 'visit';
 export type StepState = 'done' | 'current' | 'todo';
-export type NextAction = 'consent' | 'assess' | 'answer' | 'signoff' | 'wait_signoff' | 'call_in' | 'complete' | 'finished';
+export type NextAction = 'consent' | 'assess' | 'answer' | 'signoff' | 'wait_signoff' | 'call_in' | 'complete' | 'hand_off' | 'with_doctor' | 'finished';
 
 export interface JourneyInput {
   consent: boolean | null;
@@ -11,6 +11,8 @@ export interface JourneyInput {
   signedOff: boolean;
   queueStatus: string | null;
   canReview: boolean;
+  handsOff?: boolean;
+  handedToName?: string | null;
 }
 export interface JourneyStep { key: StepKey; label: string; state: StepState; note: string }
 export interface Journey { steps: JourneyStep[]; next: NextAction; title: string; detail: string; owner: 'anyone' | 'nurse_or_doctor'; recommended: StepKey | null }
@@ -32,6 +34,11 @@ export function journey(i: JourneyInput): Journey {
     if (i.canReview) { next = 'signoff'; title = 'Review and sign off the priority'; detail = 'Confirm the draft, or change it with a reason.'; owner = 'nurse_or_doctor'; }
     else { next = 'wait_signoff'; title = 'Waiting for a nurse or doctor to sign off'; detail = 'The draft priority is set and the patient is in the queue. Nothing more is needed from you.'; owner = 'nurse_or_doctor'; }
   }
+  else if (i.handsOff) {
+    if (i.queueStatus === 'in_review') { next = 'with_doctor'; title = `With ${i.handedToName ?? 'a doctor'}`; detail = 'The doctor is seeing this patient. Nothing more is needed from you.'; }
+    else if (i.handedToName) { next = 'with_doctor'; title = `Waiting for ${i.handedToName}`; detail = 'The patient is in that doctor\'s queue, in the order of priority. You can move the patient to another doctor if needed.'; }
+    else { next = 'hand_off'; title = 'Send the patient to a doctor'; detail = 'The priority is signed off. Choose a doctor. The one with the fewest urgent patients is suggested.'; }
+  }
   else if (i.queueStatus === 'in_review') { next = 'complete'; title = 'Finish the visit'; detail = 'Choose how the visit ended, or send a referral.'; }
   else { next = 'call_in'; title = 'Call the patient in'; detail = 'The priority is signed off. Call the patient in when they are next.'; }
 
@@ -44,8 +51,8 @@ export function journey(i: JourneyInput): Journey {
     checkin: noConsent ? 'Consent needed' : i.hasAssessment ? 'Recorded' : 'Add details',
     questions: !i.hasAssessment ? '' : i.openQuestions > 0 ? `${i.openQuestions} open` : 'Answered',
     signoff: i.signedOff ? 'Signed' : i.hasAssessment ? 'Needed' : '',
-    visit: finished ? (i.status === 'referred' ? 'Referred' : 'Completed') : i.queueStatus === 'in_review' ? 'In review' : i.signedOff ? 'Waiting' : '',
+    visit: i.handsOff && !finished ? (i.queueStatus === 'in_review' ? 'Seeing patient' : i.handedToName ? 'Waiting for doctor' : i.signedOff ? 'Choose a doctor' : '') : finished ? (i.status === 'referred' ? 'Referred' : 'Completed') : i.queueStatus === 'in_review' ? 'In review' : i.signedOff ? 'Waiting' : '',
   };
-  const steps = keys.map((k): JourneyStep => ({ key: k, label: STEP_LABEL[k], note: notes[k], state: k === recommended ? 'current' : done(k) ? 'done' : 'todo' }));
+  const steps = keys.map((k): JourneyStep => ({ key: k, label: k === 'visit' && i.handsOff ? 'Doctor' : STEP_LABEL[k], note: notes[k], state: k === recommended ? 'current' : done(k) ? 'done' : 'todo' }));
   return { steps, next, title, detail, owner, recommended };
 }

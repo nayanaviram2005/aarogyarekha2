@@ -7,6 +7,8 @@ import { useAuth } from '../auth/AuthProvider';
 import { useI18n } from '../i18n/I18n';
 import { AccountMenu } from '../components/AccountMenu';
 import type { Me } from '../lib/types';
+import { isDoctor, nurseFacilityIds } from '../lib/roles';
+import { RedAlertBar } from '../components/RedAlertBar';
 import { QueueProvider } from './queueContext';
 import { MeContext } from './meContext';
 
@@ -25,6 +27,16 @@ export function Shell() {
   useEffect(() => { if (!meFailed) return; const t = window.setTimeout(reloadMe, 2500); return () => window.clearTimeout(t); }, [meFailed, reloadMe]);
   const nav = useNavigate(); const loc = useLocation();
   useEffect(() => { if (me?.isPlatformAdmin && me.memberships.length === 0 && loc.pathname === '/') nav('/platform', { replace: true }); }, [me, loc.pathname, nav]);
+  const isDoctorUser = isDoctor(me);
+  const doctorOnly = isDoctorUser && !me?.memberships.some(x => ['nurse', 'health_worker'].includes(x.role));
+  const [nurseWithoutDoctor, setNurseWithoutDoctor] = useState(false);
+  useEffect(() => {
+    const ids = nurseFacilityIds(me);
+    if (!api || ids.length === 0) { setNurseWithoutDoctor(false); return; }
+    let live = true;
+    void Promise.all(ids.map(id => api.doctors(id).then(d => d.length === 0).catch(() => false))).then(r => { if (live) setNurseWithoutDoctor(r.some(Boolean)); });
+    return () => { live = false; };
+  }, [api, me]);
   const needMfa = !demo && me?.mfaRequired === true && me.aal !== 'aal2';
 
   const facilityLine = [...new Set((me?.memberships ?? []).map(x => x.facilityName).filter(Boolean))].join(' · ');
@@ -35,13 +47,13 @@ export function Shell() {
     <div className="app-shell">
       <header className="topbar">
         <span className="topbar__brand">AarogyaRekha</span>
-        <nav className="topbar__nav" aria-label="Main"><NavLink to="/" end>Queue</NavLink><NavLink to="/scenarios">Scenarios</NavLink>{isClinical && <NavLink to="/referrals">Referrals</NavLink>}<NavLink to="/offline">Offline notes</NavLink>{isClinical && <NavLink to="/emergency">Emergency access</NavLink>}{isAdmin && <NavLink to="/admin">Admin</NavLink>}{isPlatform && <NavLink to="/platform">Facilities</NavLink>}</nav>
+        <nav className="topbar__nav" aria-label="Main">{!doctorOnly && <NavLink to="/" end>Queue</NavLink>}{isDoctorUser && <NavLink to="/doctor">My patients</NavLink>}<NavLink to="/scenarios">Scenarios</NavLink>{(isDoctorUser || nurseWithoutDoctor) && <NavLink to="/referrals">Referrals</NavLink>}<NavLink to="/offline">Offline notes</NavLink>{isClinical && <NavLink to="/emergency">Emergency access</NavLink>}{isAdmin && <NavLink to="/admin">Admin</NavLink>}{isAdmin && <NavLink to="/move-records">Move records in</NavLink>}{isPlatform && <NavLink to="/platform">Facilities</NavLink>}</nav>
         <div className="topbar__ctx">
           {facilityLine && <span title={facilityLine}><strong>{facilityLine}</strong></span>}
         </div>
         <div className="topbar__right">
           {demo && <span className="demo-flag" title="Synthetic data held in memory. Not connected to any database.">DEMO DATA</span>}
-          <NavLink className="btn btn--small btn--primary topbar__new" to="/intake">New patient</NavLink>
+          {!doctorOnly && <NavLink className="btn btn--small btn--primary topbar__new" to="/intake">New patient</NavLink>}
           <button className="btn btn--small" onClick={() => setSwitchOpen(true)} aria-keyshortcuts="Control+K">Switch patient</button>
           <AccountMenu me={me} loadFailed={meFailed} onRetry={reloadMe} lowData={lowData} setLowData={setLowData} needMfa={needMfa} onVerifyMfa={() => setMfaOpen(true)} onSignOut={() => void signOut()} />
         </div>
@@ -56,7 +68,7 @@ export function Shell() {
             {mfaOpen && <div style={{ marginTop: 8 }}><MfaPanel mfa={mfa} onVerified={() => { setMfaOpen(false); reloadMe(); }} /></div>}
           </section>
         )}
-        <div className="app-main__body"><MeContext.Provider value={me}><QueueProvider><Outlet /></QueueProvider></MeContext.Provider></div>
+        <div className="app-main__body"><MeContext.Provider value={me}><QueueProvider><RedAlertBar /><Outlet /></QueueProvider></MeContext.Provider></div>
       </div>
       <SwitchPatient api={api} open={switchOpen} onClose={() => setSwitchOpen(false)} />
       <footer className="legal">{t('shell.legal')}</footer>

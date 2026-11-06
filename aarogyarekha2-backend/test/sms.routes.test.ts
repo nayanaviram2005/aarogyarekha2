@@ -8,9 +8,9 @@ import type { StatusSms, StatusSmsResult } from '../src/sms/notify.js';
 
 const P = '11111111-1111-4111-8111-111111111111', F = '22222222-2222-4222-8222-222222222222', E = '33333333-3333-4333-8333-333333333333', A = '44444444-4444-4444-8444-444444444444';
 const enc = { id: E, patient_id: P, facility_id: F, status: 'submitted' } as unknown as EncounterRow;
-const URL_ = 'https://api.example.org/sms/inbound', TOKEN = 'twilio-secret';
-const sign = (params: Record<string, string>, token = TOKEN, url = URL_) => createHmac('sha1', token).update(url + Object.keys(params).sort().map(k => k + params[k]).join('')).digest('base64');
-const form = (p: Record<string, string>) => new URLSearchParams(p).toString();
+const SECRET = 'a-long-shared-secret-123456';
+const signed = (raw: string, secret = SECRET) => createHmac('sha256', secret).update(raw).digest('hex');
+const received = (sender: string, message: string, extra: Record<string, unknown> = {}) => JSON.stringify({ smsId: 's1', message, deviceId: 'd1', webhookSubscriptionId: 'w1', webhookEvent: 'MESSAGE_RECEIVED', idempotencyKey: 'k1', sender, receivedAt: '2026-11-04T10:00:00.000Z', ...extra });
 
 interface World { calls: { encounterId: string; effectiveUrgency: string }[]; sms: StatusSmsResult | Error; revoked: string[]; audits: AuditEvent[]; reviewFails: boolean; inboundOn: boolean; revokeFails: boolean }
 let w: World;
@@ -24,15 +24,15 @@ const make = async (withSms = true) => {
     userWriter: () => ({ hasActiveConsent: async () => true }) as unknown as UserWriter,
     review: async () => { if (w.reviewFails) throw new Error('db down'); return result; },
     ...(withSms ? { statusSms } : {}),
-    ...(w.inboundOn ? { smsInbound: { authToken: TOKEN, webhookUrl: URL_, store: { context: async () => null, log: async () => {}, revokeByPhone: async (p: string) => { if (w.revokeFails) throw new Error('db'); w.revoked.push(p); return 1; } } } } : {}),
+    ...(w.inboundOn ? { smsInbound: { secret: SECRET, defaultCountry: '+91', store: { context: async () => null, log: async () => {}, revokeByPhone: async (p: string) => { if (w.revokeFails) throw new Error('db'); w.revoked.push(p); return 1; } } } } : {}),
     audit: async (e: AuditEvent) => { w.audits.push(e); },
   } as unknown as Deps;
   return buildApp({ allowedOrigins: [] }, deps);
 };
 type App = Awaited<ReturnType<typeof make>>;
 const review = (app: App, token: string | null = 'clinician') => app.inject({ method: 'POST', url: `/encounters/${E}/review`, payload: { action: 'approve', assessmentId: A }, headers: token ? { authorization: `Bearer ${token}` } : {} });
-const inbound = (app: App, params: Record<string, string>, signature: string | undefined = sign(params), type = 'application/x-www-form-urlencoded') =>
-  app.inject({ method: 'POST', url: '/sms/inbound', payload: form(params), headers: { 'content-type': type, ...(signature ? { 'x-twilio-signature': signature } : {}) } });
+const inbound = (app: App, raw: string, signature: string | undefined = signed(raw), type = 'application/json') =>
+  app.inject({ method: 'POST', url: '/sms/inbound', payload: raw, headers: { 'content-type': type, ...(signature ? { 'x-signature': signature } : {}) } });
 
 beforeEach(() => { w = { calls: [], sms: { status: 'sent', language: 'hi', segments: 2, kind: 'status' }, revoked: [], audits: [], reviewFails: false, inboundOn: true, revokeFails: false }; });
 
@@ -59,23 +59,41 @@ describe('the sign-off sends the status message', () => {
 });
 
 describe('replies from patients (POST /sms/inbound)', () => {
-  it('a signed STOP ends the number\'s text consents and answers Twilio with empty TwiML', async () => {
-    const app = await make(); const r = await inbound(app, { From: '+919876543210', To: '+15005550006', Body: 'STOP' });
-    expect(r.statusCode).toBe(200); expect(r.headers['content-type']).toMatch(/text\/xml/); expect(r.body).toContain('<Response>'); expect(w.revoked).toEqual(['+919876543210']);
+  it("a signed STOP ends the number's text consents and answers with a small JSON ok", async () => {
+    const app = await make(); const r = await inbound(app, received('+919876543210', 'STOP'));
+    expect(r.statusCode).toBe(200); expect(r.json()).toEqual({ ok: true }); expect(w.revoked).toEqual(['+919876543210']);
   });
-  it('accepts the other opt-out words in any case', async () => { const app = await make(); for (const b of ['stop', ' Stopall ', 'UNSUBSCRIBE', 'cancel', 'end', 'quit']) await inbound(app, { From: '+911111111111', Body: b }); expect(w.revoked).toHaveLength(6); });
-  it('any other reply is ignored, politely', async () => { const r = await inbound(await make(), { From: '+919876543210', Body: 'when will I be called?' }); expect(r.statusCode).toBe(200); expect(w.revoked).toEqual([]); });
-  it('refuses a request without a good signature, and says nothing about why', async () => {
-    const app = await make(); const p = { From: '+919876543210', Body: 'STOP' };
-    for (const sig of [undefined, 'AAAA', sign(p, 'wrong-token'), sign(p, TOKEN, URL_ + 'x')]) { const r = await inbound(app, p, sig ?? ''); expect(r.statusCode).toBe(403); expect(r.body).toBe(''); }
+  it('understands the number written the way a phone reports it: with 0, without the country code, with spaces', async () => {
+    const app = await make(); for (const n of ['09876543210', '9876543210', '+91 98765 43210', '919876543210']) await inbound(app, received(n, 'STOP'));
+    expect(w.revoked).toEqual(['+919876543210', '+919876543210', '+919876543210', '+919876543210']);
+  });
+  it('accepts the other opt-out words in any case', async () => { const app = await make(); for (const b of ['stop', ' Stopall ', 'UNSUBSCRIBE', 'cancel', 'end', 'quit']) await inbound(app, received('+911111111111', b)); expect(w.revoked).toHaveLength(6); });
+  it('any other reply is ignored, politely', async () => { const r = await inbound(await make(), received('+919876543210', 'when will I be called?')); expect(r.statusCode).toBe(200); expect(w.revoked).toEqual([]); });
+  it('only a received message can opt a number out: a sent or failed notice that says STOP does nothing', async () => {
+    const app = await make(); for (const ev of ['MESSAGE_SENT', 'MESSAGE_DELIVERED', 'MESSAGE_FAILED', 'UNKNOWN_STATE']) await inbound(app, received('+919876543210', 'STOP', { webhookEvent: ev }));
     expect(w.revoked).toEqual([]);
   });
-  it('a body tampered with after signing is refused', async () => { const p = { From: '+919876543210', Body: 'hello' }; const sig = sign(p); const r = await inbound(await make(), { ...p, Body: 'STOP' }, sig); expect(r.statusCode).toBe(403); expect(w.revoked).toEqual([]); });
-  it('is not set up without the auth token and address: 503', async () => { w.inboundOn = false; expect((await inbound(await make(), { From: '+91', Body: 'STOP' })).statusCode).toBe(503); });
-  it('an opt-out that cannot be recorded is an error (so Twilio retries), not a silent success', async () => { w.revokeFails = true; const r = await inbound(await make(), { From: '+919876543210', Body: 'STOP' }); expect(r.statusCode).toBe(500); });
-  it('the sender\'s number is never written to the audit log', async () => { await inbound(await make(), { From: '+919876543210', Body: 'STOP' }); expect(JSON.stringify(w.audits)).not.toContain('9876543210'); });
-  it('a form is accepted only here: other routes still refuse form bodies', async () => {
-    const app = await make(); const r = await app.inject({ method: 'POST', url: `/encounters/${E}/review`, payload: form({ action: 'approve' }), headers: { 'content-type': 'application/x-www-form-urlencoded', authorization: 'Bearer clinician' } });
-    expect([400, 415]).toContain(r.statusCode); expect(w.calls).toEqual([]);
+  it('a sender that is not a usable number is ignored, not guessed', async () => { const app = await make(); for (const n of ['', '12345', 'SHOPNAME', 'AD-HDFCBK']) { const r = await inbound(app, received(n, 'STOP')); expect(r.statusCode).toBe(200); } expect(w.revoked).toEqual([]); });
+  it('refuses a request without a good signature, and says nothing about why', async () => {
+    const app = await make(); const raw = received('+919876543210', 'STOP');
+    for (const sig of [undefined, '', 'AAAA', signed(raw, 'wrong-secret-value-1234567'), signed(raw + ' ')]) { const r = await inbound(app, raw, sig ?? ''); expect(r.statusCode).toBe(403); expect(r.body).toBe(''); }
+    expect(w.revoked).toEqual([]);
+  });
+  it('a body tampered with after signing is refused', async () => { const sig = signed(received('+919876543210', 'hello')); const r = await inbound(await make(), received('+919876543210', 'STOP'), sig); expect(r.statusCode).toBe(403); expect(w.revoked).toEqual([]); });
+  it('is checked against the exact bytes sent, so spacing in the JSON cannot be changed after signing', async () => {
+    const raw = received('+919876543210', 'STOP'); const spaced = JSON.stringify(JSON.parse(raw), null, 2); const r = await inbound(await make(), spaced, signed(raw)); expect(r.statusCode).toBe(403); expect(w.revoked).toEqual([]);
+  });
+  it('is not set up without the signing secret: 503', async () => { w.inboundOn = false; expect((await inbound(await make(), received('+91', 'STOP'))).statusCode).toBe(503); });
+  it('an opt-out that cannot be recorded is an error (so TextBee retries), not a silent success', async () => { w.revokeFails = true; const r = await inbound(await make(), received('+919876543210', 'STOP')); expect(r.statusCode).toBe(500); });
+  it("the sender's number is never written to the audit log", async () => { await inbound(await make(), received('+919876543210', 'STOP')); expect(JSON.stringify(w.audits)).not.toContain('9876543210'); });
+  it('broken or oversized JSON is refused before anything is checked', async () => {
+    const app = await make(); const bad = await inbound(app, '{not json', signed('{not json')); expect(bad.statusCode).toBe(400);
+    const big = JSON.stringify({ message: 'x'.repeat(20000) }); expect((await inbound(app, big, signed(big))).statusCode).toBe(413); expect(w.revoked).toEqual([]);
+  });
+  it('only POST is allowed', async () => { expect((await (await make()).inject({ method: 'GET', url: '/sms/inbound' })).statusCode).toBe(404); });
+  it('other routes still take ordinary JSON, and still refuse form bodies', async () => {
+    const app = await make(); expect((await review(app)).statusCode).toBe(201);
+    const r = await app.inject({ method: 'POST', url: `/encounters/${E}/review`, payload: 'action=approve', headers: { 'content-type': 'application/x-www-form-urlencoded', authorization: 'Bearer clinician' } });
+    expect([400, 415]).toContain(r.statusCode);
   });
 });

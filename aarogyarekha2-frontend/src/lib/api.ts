@@ -1,4 +1,4 @@
-import type { Api, DuplicateMatch } from './types';
+import type { Api, DoctorLoad, DuplicateMatch, ScheduleDay } from './types';
 
 export class ApiError extends Error {
   constructor(public readonly status: number, message: string, public readonly duplicates?: DuplicateMatch[]) { super(message); this.name = 'ApiError'; }
@@ -123,6 +123,17 @@ export function createApi(baseUrl: string, getToken: TokenSource, fetchImpl: typ
     notes: async id => (await call<{ notes: never[] }>('GET', `/encounters/${enc(id)}/notes`)).notes,
     addNote: (id, body) => call('POST', `/encounters/${enc(id)}/notes`, body),
     analytics: days => call('GET', `/admin/analytics?days=${days}`),
+    handOff: async (id, doctorId) => { await call('POST', `/encounters/${enc(id)}/hand-off`, { doctorId }); },
+    doctors: async facilityId => (await call<{ doctors: DoctorLoad[] }>('GET', `/facilities/${enc(facilityId)}/doctors`)).doctors,
+    getSchedule: async facilityId => (await call<{ days: ScheduleDay[] }>('GET', `/me/schedule?facilityId=${enc(facilityId)}`)).days,
+    setSchedule: async (facilityId, days) => { await call('PUT', '/me/schedule', { facilityId, days }); },
+    setDuty: async (facilityId, onDuty) => (await call<{ onDuty: boolean }>('PUT', '/me/duty', { facilityId, onDuty })).onDuty,
+    csvSample: csv => call('POST', '/fhir/csv-sample', { csv }),
+    sqlSample: (connection, query) => call('POST', '/fhir/sql-sample', { connection, query }),
+    convertCsv: (mapping, csv) => call('POST', '/fhir/convert-csv', { mapping, csv }),
+    convertSql: (mapping, connection, query) => call('POST', '/fhir/sql-convert', { mapping, connection, query }),
+    abdmDocuments: body => call('POST', '/fhir/abdm-documents', body),
+    importPatients: (bundle, facilityId) => call('POST', '/fhir/import', { bundle, facilityId }),
     followups: async id => (await call<{ followups: never[] }>('GET', `/encounters/${enc(id)}/followups`)).followups,
     createFollowup: (id, body) => call('POST', `/encounters/${enc(id)}/followups`, body),
     scheduleReminder: (id, body) => call('POST', `/followups/${enc(id)}/reminders`, body),

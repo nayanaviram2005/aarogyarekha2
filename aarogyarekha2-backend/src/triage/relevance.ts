@@ -117,7 +117,20 @@ function rank(input: TriageInput, rs: RuleSet, words: string, exclude: ReadonlyS
 
 export interface RelevanceResult { signs: string[]; source: 'ai' | 'topics' | 'core_only' }
 
-export function selectRelevantSigns(input: TriageInput, rs: RuleSet, words: string, aiAsk: string[] | null, budget?: number): RelevanceResult {
+function offeredSigns(ranked: Ranked[], limit: number = CANDIDATES_FOR_AI): Set<string> {
+  const out = new Set<string>();
+  const perSystem = new Map<System, number>();
+  for (const r of ranked) {
+    if (out.size >= limit) break;
+    const n = perSystem.get(r.system) ?? 0;
+    if (n >= 8) continue;
+    perSystem.set(r.system, n + 1);
+    out.add(r.sign);
+  }
+  return out;
+}
+
+export function selectRelevantSigns(input: TriageInput, rs: RuleSet, words: string, aiAsk: string[] | null, budget?: number, keep: readonly string[] = []): RelevanceResult {
   const open = new Set(askableFloors(input, rs).map(f => f.sign));
   const universal = universalSigns(input).filter(s => open.has(s));
   const said = mentionedSystems(words, input);
@@ -139,12 +152,20 @@ export function selectRelevantSigns(input: TriageInput, rs: RuleSet, words: stri
   let source: RelevanceResult['source'] = 'core_only';
   const ranked = rank(input, rs, words, new Set(universal));
   const eligible = new Set(ranked.map(r => r.sign));
+  const offered = offeredSigns(ranked);
+
+  for (const s of keep) {
+    if (chosen.length >= limit) break;
+    if (!open.has(s) || chosen.includes(s) || !eligible.has(s) || !roomIn(s)) continue;
+    take(s);
+    if (source === 'core_only') source = 'topics';
+  }
 
   if (aiAsk && aiAsk.length > 0) {
-    source = 'ai';
+    if (source === 'core_only') source = 'ai';
     for (const s of aiAsk) {
       if (chosen.length >= limit) break;
-      if (!open.has(s) || chosen.includes(s) || !eligible.has(s) || !roomIn(s)) continue;
+      if (!open.has(s) || chosen.includes(s) || !offered.has(s) || !roomIn(s)) continue;
       take(s);
     }
   }
@@ -178,13 +199,7 @@ export function candidateFloors(input: TriageInput, rs: RuleSet, words: string, 
   const byCode = new Map(rs.floors.map(f => [f.sign, f]));
   const universal = universalSigns(input).map(s => byCode.get(s)).filter((f): f is FloorRule => !!f && askableFloors(input, rs).some(a => a.sign === f.sign));
   const out: QuestionCandidate[] = universal.map(floor => ({ floor, must: true }));
-  const perSystem = new Map<System, number>();
-  for (const r of rank(input, rs, words, new Set(universal.map(f => f.sign)))) {
-    if (out.length - universal.length >= limit) break;
-    const n = perSystem.get(r.system) ?? 0;
-    if (n >= 8) continue;
-    perSystem.set(r.system, n + 1);
-    out.push({ floor: byCode.get(r.sign)!, must: false });
-  }
+  const ranked = rank(input, rs, words, new Set(universal.map(f => f.sign)));
+  for (const sign of offeredSigns(ranked, limit)) out.push({ floor: byCode.get(sign)!, must: false });
   return out;
 }

@@ -1,3 +1,4 @@
+import { parseConsentRequired, type ConsentPurpose } from './intake/consentPolicy.js';
 import { z } from 'zod';
 import { AiEnv, type AiEnvValues } from './ai/provider.js';
 
@@ -12,6 +13,7 @@ const schema = z.object({
   UPLOAD_MAX_MB: z.coerce.number().int().min(1).max(20).default(10),
   OCR_PROVIDER: z.enum(['local', 'mock']).default('local'),
   OCR_PHOTOS: z.enum(['local', 'ai', 'ai_then_local']).default('ai'),
+  CONSENT_REQUIRED: z.string().default('referral_sharing'),
   AI_READER_CONSENT: z.preprocess(v => (v === '' ? undefined : v), z.enum(['required', 'skip']).default('required')),
   TRAINING_EXPORT: z.enum(['on', 'off']).default('on'),
   TRAINING_PSEUDONYM_KEY: z.preprocess(v => (v === '' ? undefined : v), z.string().min(32, 'at least 32 characters').optional()),
@@ -19,16 +21,16 @@ const schema = z.object({
   MFA_REQUIRED: z.enum(['true', 'false']).default('true'),
   RATE_LIMIT_PER_MINUTE: z.coerce.number().int().min(60).max(5000).default(600),
   ACCESS_BUDGET_PATIENTS_PER_HOUR: z.coerce.number().int().min(0).max(5000).default(80),
-  SMS_PROVIDER: z.preprocess(v => (v === '' ? undefined : v), z.enum(['mock', 'twilio']).default('mock')),
-  TWILIO_ACCOUNT_SID: z.string().optional(), TWILIO_AUTH_TOKEN: z.string().optional(),
-  TWILIO_FROM: z.string().optional(), TWILIO_MESSAGING_SERVICE_SID: z.string().optional(),
+  SMS_PROVIDER: z.preprocess(v => (v === '' ? undefined : v), z.enum(['mock', 'textbee']).default('mock')),
+  TEXTBEE_API_URL: z.string().optional(), TEXTBEE_API_KEY: z.string().optional(), TEXTBEE_DEVICE_ID: z.string().optional(),
+  AI_OPINION_WAIT_MS: z.coerce.number().int().min(0).max(120000).optional(),
   SMS_DEFAULT_COUNTRY_CODE: z.preprocess(v => (v === '' ? undefined : v), z.string().regex(/^\+[0-9]{1,3}$/).default('+91')),
-  SMS_WEBHOOK_URL: z.string().optional(),
+  SMS_WEBHOOK_SECRET: z.string().optional(),
   TRIAGE_RULESET_NAME: z.string().optional(),
   TRIAGE_RULESET_VERSION: z.string().optional(),
 });
 
-export type Config = z.infer<typeof schema> & { databaseUrl: string; allowedOrigins: string[]; uploadMaxMb: number; requireMfa: boolean; rateLimitPerMinute: number; accessBudgetPerHour: number; ocrPhotos: 'local' | 'ai' | 'ai_then_local'; aiReaderConsent: 'required' | 'skip'; sms: { provider: 'mock' | 'twilio'; accountSid?: string; authToken?: string; from?: string; messagingServiceSid?: string; defaultCountry: string; webhookUrl?: string }; triageRuleSet?: { name: string; version: string }; ai: AiEnvValues };
+export type Config = z.infer<typeof schema> & { databaseUrl: string; allowedOrigins: string[]; uploadMaxMb: number; requireMfa: boolean; rateLimitPerMinute: number; accessBudgetPerHour: number; ocrPhotos: 'local' | 'ai' | 'ai_then_local'; aiReaderConsent: 'required' | 'skip'; consentRequired: ConsentPurpose[]; sms: { provider: 'mock' | 'textbee'; baseUrl?: string; apiKey?: string; deviceId?: string; defaultCountry: string; webhookSecret?: string }; triageRuleSet?: { name: string; version: string }; ai: AiEnvValues };
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const parsed = schema.safeParse(env);
@@ -52,8 +54,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     accessBudgetPerHour: c.ACCESS_BUDGET_PATIENTS_PER_HOUR,
     ocrPhotos: c.OCR_PHOTOS,
     aiReaderConsent: c.AI_READER_CONSENT,
-    sms: { provider: c.SMS_PROVIDER, accountSid: c.TWILIO_ACCOUNT_SID?.trim() || undefined, authToken: c.TWILIO_AUTH_TOKEN?.trim() || undefined, from: c.TWILIO_FROM?.trim() || undefined,
-           messagingServiceSid: c.TWILIO_MESSAGING_SERVICE_SID?.trim() || undefined, defaultCountry: c.SMS_DEFAULT_COUNTRY_CODE, webhookUrl: c.SMS_WEBHOOK_URL?.trim() || undefined },
+    consentRequired: parseConsentRequired(c.CONSENT_REQUIRED),
+    sms: { provider: c.SMS_PROVIDER, baseUrl: c.TEXTBEE_API_URL?.trim() || undefined, apiKey: c.TEXTBEE_API_KEY?.trim() || undefined, deviceId: c.TEXTBEE_DEVICE_ID?.trim() || undefined,
+           defaultCountry: c.SMS_DEFAULT_COUNTRY_CODE, webhookSecret: c.SMS_WEBHOOK_SECRET?.trim() || undefined },
     ai: ai.data,
     ...(c.TRIAGE_RULESET_NAME && c.TRIAGE_RULESET_VERSION ? { triageRuleSet: { name: c.TRIAGE_RULESET_NAME, version: c.TRIAGE_RULESET_VERSION } } : {}),
   };

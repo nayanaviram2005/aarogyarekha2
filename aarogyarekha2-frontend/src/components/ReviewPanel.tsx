@@ -18,6 +18,7 @@ interface Props {
   current: ReviewRecord | null;
   reviewerName: string | null;
   canReview: boolean;
+  changeOnly?: boolean;
   disabled?: boolean;
   onDone: () => void;
 }
@@ -78,7 +79,7 @@ export function ReviewPanel(p: Props) {
             {p.current.action === 'approve' ? 'confirmed the priority' : 'changed the priority'} on {formatTime(p.current.created_at)}. You can still change it if the situation changes.
           </p>
         ) : (
-          <p className="small">The rules set the priority to <strong>{TIER_WORD[rulesTier]}</strong>. Confirm it, or change it and say why. Your name is recorded with the decision.</p>
+          <p className="small">The rules set the priority to <strong>{TIER_WORD[rulesTier]}</strong>. {p.changeOnly ? 'The nurse signs off the first priority. If the patient looks different to you, change it and say why. Your name is recorded with the decision.' : 'Confirm it, or change it and say why. Your name is recorded with the decision.'}</p>
         )}
 
         {errView}
@@ -86,7 +87,7 @@ export function ReviewPanel(p: Props) {
 
         {mode === 'idle' && (
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            {!p.current && <button className="btn btn--primary" disabled={p.disabled || busy} onClick={() => setMode('confirm')}>Confirm priority</button>}
+            {!p.current && !p.changeOnly && <button className="btn btn--primary" disabled={p.disabled || busy} onClick={() => setMode('confirm')}>Confirm priority</button>}
             <button className="btn" disabled={p.disabled || busy} onClick={() => setMode('change')}>Change priority</button>
           </div>
         )}

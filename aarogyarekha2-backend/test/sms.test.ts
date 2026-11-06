@@ -2,7 +2,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { asLang, firstName, planKind, renderStatusMessage, segmentCount, STATUS_WORD, type Kind, type Lang, type Tier } from '../src/sms/messages.js';
 import { makeStatusSms, type NotifyContext, type SmsLogRow, type SmsStore } from '../src/sms/notify.js';
 import { toE164 } from '../src/sms/phone.js';
-import { isStopWord, makeMockSender, makeTwilioSender, SmsError, twilioSignatureValid, type SmsSender } from '../src/sms/twilio.js';
+import { isStopWord, makeMockSender, SmsError, type SmsSender } from '../src/sms/sender.js';
+import { makeTextbeeSender, textbeeSignatureValid } from '../src/sms/textbee.js';
+import { createHmac } from 'node:crypto';
 
 const LANGS: Lang[] = ['en', 'hi', 'or']; const TIERS: Tier[] = [1, 2, 3, 4];
 const render = (lang: Lang, tier: Tier, kind: Kind = 'status', name = 'Asha', facility = 'Seed PHC') => renderStatusMessage({ lang, tier, kind, name, facility });
@@ -77,7 +79,7 @@ describe('phone numbers', () => {
   it('keeps a number written with + and a country code', () => { expect(toE164('+44 7700 900123')).toBe('+447700900123'); expect(toE164('+1')).toBeNull(); });
 });
 
-const ctx = (o: Partial<NotifyContext> = {}): NotifyContext => ({ patientId: 'p1', facilityId: 'f1', facilityName: 'Seed PHC', fullName: 'Asha Rao', language: 'hi', phone: '9876543210', consentActive: true, lastTier: null, ...o });
+const ctx = (o: Partial<NotifyContext> = {}): NotifyContext => ({ patientId: 'p1', facilityId: 'f1', facilityName: 'Seed PHC', fullName: 'Asha Rao', language: 'hi', phone: '9876543210', consentActive: true, optedOut: false, lastTier: null, ...o });
 function setup(c: NotifyContext | null = ctx(), sender: SmsSender = makeMockSender()) {
   const logs: SmsLogRow[] = []; const revoked: string[] = [];
   const store: SmsStore = { context: async () => c, log: async r => { logs.push(r); }, revokeByPhone: async p => { revoked.push(p); return 1; } };
@@ -107,17 +109,25 @@ describe('after a sign-off', () => {
     const up = setup(ctx({ lastTier: 4, language: 'en' })); expect((await up.svc.afterSignOff({ encounterId: 'e1', effectiveUrgency: 'red' })).kind).toBe('status'); expect((up.sender as ReturnType<typeof makeMockSender>).sent[0]!.body).toMatch(/IMMEDIATE/);
   });
   it('a failure never throws: it is logged as failed, with the reason in words and no number or text', async () => {
-    const boom: SmsSender = { name: 'twilio', configured: true, send: async () => { throw new SmsError('busy', 'busy'); } };
+    const boom: SmsSender = { name: 'textbee', configured: true, send: async () => { throw new SmsError('busy', 'busy'); } };
     const { svc, logs } = setup(ctx(), boom); expect(await svc.afterSignOff({ encounterId: 'e1', effectiveUrgency: 'red' })).toMatchObject({ status: 'failed', reason: 'provider_error' });
-    expect(logs[0]).toMatchObject({ result: 'failed', reason: 'provider_error', provider: 'twilio' }); expect(JSON.stringify(logs)).not.toMatch(/9876543210/);
+    expect(logs[0]).toMatchObject({ result: 'failed', reason: 'provider_error', provider: 'textbee' }); expect(JSON.stringify(logs)).not.toMatch(/9876543210/);
   });
   it('a recipient who replied STOP to the provider is opted out here too', async () => {
-    const stopped: SmsSender = { name: 'twilio', configured: true, send: async () => { throw new SmsError('opted_out', 'x'); } };
+    const stopped: SmsSender = { name: 'textbee', configured: true, send: async () => { throw new SmsError('opted_out', 'x'); } };
     const { svc, revoked, logs } = setup(ctx(), stopped); expect(await svc.afterSignOff({ encounterId: 'e1', effectiveUrgency: 'red' })).toMatchObject({ status: 'skipped', reason: 'opted_out' });
     expect(revoked).toEqual(['+919876543210']); expect(logs[0]).toMatchObject({ result: 'skipped', reason: 'opted_out' });
   });
+  it('a number that has texted STOP is skipped first, even when this facility does not ask for the text-message consent', async () => {
+    for (const consentActive of [false, true]) {
+      const sender = makeMockSender(); const logs: SmsLogRow[] = [];
+      const store: SmsStore = { context: async () => ctx({ optedOut: true, consentActive }), log: async r => { logs.push(r); }, revokeByPhone: async () => 0 };
+      const r = await makeStatusSms(store, sender, '+91', false).afterSignOff({ encounterId: 'e1', effectiveUrgency: 'red' });
+      expect(r).toMatchObject({ status: 'skipped', reason: 'opted_out' }); expect(sender.sent).toHaveLength(0); expect(logs).toEqual([expect.objectContaining({ result: 'skipped', reason: 'opted_out', provider: 'mock' })]);
+    }
+  });
   it('an invalid number is skipped as a bad phone; an unknown encounter or an unset-up database skips quietly', async () => {
-    const bad: SmsSender = { name: 'twilio', configured: true, send: async () => { throw new SmsError('invalid_number', 'x'); } };
+    const bad: SmsSender = { name: 'textbee', configured: true, send: async () => { throw new SmsError('invalid_number', 'x'); } };
     expect((await setup(ctx(), bad).svc.afterSignOff({ encounterId: 'e1', effectiveUrgency: 'red' })).reason).toBe('bad_phone');
     expect((await setup(null).svc.afterSignOff({ encounterId: 'e1', effectiveUrgency: 'red' })).status).toBe('skipped');
     const store: SmsStore = { context: async () => { throw new Error('relation does not exist'); }, log: async () => {}, revokeByPhone: async () => 0 };
@@ -127,39 +137,50 @@ describe('after a sign-off', () => {
 });
 
 const okFetch = (status: number, body: unknown) => vi.fn().mockResolvedValue(new Response(JSON.stringify(body), { status }));
-const cfg = { accountSid: 'ACxxxxxxxx', authToken: 'secret-token', from: '+15005550006' };
+const cfg = { baseUrl: 'http://localhost:3001/api/v1/', apiKey: 'secret-key', deviceId: 'dev123' };
 
-describe('Twilio sender', () => {
-  it('posts the form to the account\'s Messages address with basic auth, and the key is never in the URL', async () => {
-    const f = okFetch(201, { sid: 'SM123' }); const r = await makeTwilioSender(cfg, f as never).send('+919876543210', 'Hello');
-    expect(r).toEqual({ id: 'SM123' }); const [url, init] = f.mock.calls[0]!; expect(String(url)).toBe('https://api.twilio.com/2010-04-01/Accounts/ACxxxxxxxx/Messages.json'); expect(String(url)).not.toContain('secret-token');
-    expect((init.headers as Record<string, string>).authorization).toBe('Basic ' + Buffer.from('ACxxxxxxxx:secret-token').toString('base64'));
-    const form = new URLSearchParams(String(init.body)); expect(form.get('To')).toBe('+919876543210'); expect(form.get('From')).toBe('+15005550006'); expect(form.get('Body')).toBe('Hello');
+describe('TextBee sender', () => {
+  it('posts JSON to the send-sms address with the key in a header, and the key is never in the URL', async () => {
+    const f = okFetch(200, { data: { smsBatchId: 'B123', recipientCount: 1 } }); const r = await makeTextbeeSender(cfg, f as never).send('+919876543210', 'Hello');
+    expect(r).toEqual({ id: 'B123' }); const [url, init] = f.mock.calls[0]!; expect(String(url)).toBe('http://localhost:3001/api/v1/gateway/send-sms'); expect(String(url)).not.toContain('secret-key');
+    expect(init.method).toBe('POST'); expect((init.headers as Record<string, string>)['x-api-key']).toBe('secret-key'); expect((init.headers as Record<string, string>)['content-type']).toBe('application/json');
+    expect(JSON.parse(String(init.body))).toEqual({ recipients: ['+919876543210'], message: 'Hello', deviceId: 'dev123' });
   });
-  it('uses a messaging service instead of a From number when one is set', async () => {
-    const f = okFetch(201, { sid: 'SM1' }); await makeTwilioSender({ ...cfg, from: undefined, messagingServiceSid: 'MGabc' }, f as never).send('+919876543210', 'x');
-    const form = new URLSearchParams(String(f.mock.calls[0]![1].body)); expect(form.get('MessagingServiceSid')).toBe('MGabc'); expect(form.has('From')).toBe(false);
+  it('leaves the device out when none is set, so TextBee uses the default device', async () => {
+    const f = okFetch(200, { data: { smsBatchId: 'B1' } }); await makeTextbeeSender({ ...cfg, deviceId: undefined }, f as never).send('+919876543210', 'x');
+    expect(JSON.parse(String(f.mock.calls[0]![1].body))).not.toHaveProperty('deviceId');
   });
-  it('is not configured without an account, a token and a sender, and then sends nothing', async () => {
-    for (const c of [{}, { accountSid: 'AC', authToken: 't' }, { authToken: 't', from: '+1' }]) { const f = vi.fn(); const s = makeTwilioSender(c, f as never); expect(s.configured).toBe(false); await expect(s.send('+919876543210', 'x')).rejects.toMatchObject({ kind: 'not_configured' }); expect(f).not.toHaveBeenCalled(); }
+  it('accepts an address with or without a trailing slash', async () => {
+    for (const baseUrl of ['http://localhost:3001/api/v1', 'http://localhost:3001/api/v1/', 'http://localhost:3001/api/v1///']) { const f = okFetch(200, { data: { smsBatchId: 'B' } }); await makeTextbeeSender({ ...cfg, baseUrl }, f as never).send('+919876543210', 'x'); expect(String(f.mock.calls[0]![0])).toBe('http://localhost:3001/api/v1/gateway/send-sms'); }
   });
-  it('turns the provider\'s answers into specific errors without surfacing its body', async () => {
-    const run = (status: number, body: unknown): Promise<SmsError> => makeTwilioSender(cfg, okFetch(status, body) as never).send('+919876543210', 'x').then(() => { throw new Error('expected a failure'); }, e => e as SmsError);
-    expect((await run(400, { code: 21610, message: 'SECRET BODY' })).kind).toBe('opted_out'); expect((await run(400, { code: 21211 })).kind).toBe('invalid_number'); expect((await run(401, {})).kind).toBe('auth');
-    expect((await run(429, {})).kind).toBe('busy'); expect((await run(503, {})).kind).toBe('busy'); expect((await run(400, { code: 99999 })).kind).toBe('rejected');
-    const e = await run(400, { code: 21610, message: 'SECRET BODY' }); expect(e.message).not.toMatch(/SECRET|9876543210/);
+  it('reads success from the direct push answer too, which has no batch id', async () => {
+    const r = await makeTextbeeSender(cfg, okFetch(200, { data: { successCount: 1, failureCount: 0, responses: [] } }) as never).send('+919876543210', 'x'); expect(r.id).toMatch(/^textbee-\d+$/);
   });
-  it('a network failure is a "network" error', async () => { await expect(makeTwilioSender(cfg, vi.fn().mockRejectedValue(new Error('down')) as never).send('+919876543210', 'x')).rejects.toMatchObject({ kind: 'network' }); });
+  it('a push that reached no phone is a failure even when the answer is 200', async () => {
+    await expect(makeTextbeeSender(cfg, okFetch(200, { data: { successCount: 0, failureCount: 1 } }) as never).send('+919876543210', 'x')).rejects.toMatchObject({ kind: 'rejected' });
+  });
+  it('is not configured without an address and a key, and then sends nothing', async () => {
+    for (const c of [{}, { baseUrl: 'http://x/api/v1' }, { apiKey: 'k' }, { baseUrl: '  ', apiKey: 'k' }]) { const f = vi.fn(); const s = makeTextbeeSender(c, f as never); expect(s.configured).toBe(false); await expect(s.send('+919876543210', 'x')).rejects.toMatchObject({ kind: 'not_configured' }); expect(f).not.toHaveBeenCalled(); }
+  });
+  it('turns the answers into specific errors without surfacing the body', async () => {
+    const run = (status: number, body: unknown): Promise<SmsError> => makeTextbeeSender(cfg, okFetch(status, body) as never).send('+919876543210', 'x').then(() => { throw new Error('expected a failure'); }, e => e as SmsError);
+    expect((await run(401, {})).kind).toBe('auth'); expect((await run(403, {})).kind).toBe('auth'); expect((await run(429, {})).kind).toBe('busy'); expect((await run(503, {})).kind).toBe('busy');
+    expect((await run(400, { success: false, error: 'SECRET BODY 9876543210' })).kind).toBe('rejected'); const e = await run(400, { error: 'SECRET BODY 9876543210' }); expect(e.message).not.toMatch(/SECRET|9876543210/);
+  });
+  it('a network failure is a "network" error, and a hang is cut off', async () => {
+    await expect(makeTextbeeSender(cfg, vi.fn().mockRejectedValue(new Error('down')) as never).send('+919876543210', 'x')).rejects.toMatchObject({ kind: 'network' });
+    const hang = vi.fn((_u: unknown, init: { signal: AbortSignal }) => new Promise((_res, rej) => init.signal.addEventListener('abort', () => rej(new Error('aborted')))));
+    await expect(makeTextbeeSender({ ...cfg, timeoutMs: 20 }, hang as never).send('+919876543210', 'x')).rejects.toMatchObject({ kind: 'network' });
+  });
 });
 
-describe('Twilio request signature', () => {
-  const url = 'https://mycompany.com/myapp.php?foo=1&bar=2';
-  const params = { CallSid: 'CA1234567890ABCDE', Caller: '+12349013030', Digits: '1234', From: '+12349013030', To: '+18005551212' };
-  it('accepts the signature Twilio documents for that example', () => { expect(twilioSignatureValid('12345', url, params, '0/KCTR6DLpKmkAf8muzZqo1nDgQ=')).toBe(true); });
-  it('refuses a wrong token, a changed field, a changed address, a missing or malformed signature', () => {
-    const good = '0/KCTR6DLpKmkAf8muzZqo1nDgQ=';
-    expect(twilioSignatureValid('wrong', url, params, good)).toBe(false); expect(twilioSignatureValid('12345', url, { ...params, Digits: '9999' }, good)).toBe(false);
-    expect(twilioSignatureValid('12345', url + 'x', params, good)).toBe(false); expect(twilioSignatureValid('12345', url, params, undefined)).toBe(false); expect(twilioSignatureValid('12345', url, params, 'short')).toBe(false); expect(twilioSignatureValid('', url, params, good)).toBe(false);
+describe('TextBee webhook signature', () => {
+  const secret = 'a-long-shared-secret-123456'; const body = JSON.stringify({ webhookEvent: 'MESSAGE_RECEIVED', sender: '+919876543210', message: 'STOP' });
+  const sign = (s = secret, b = body) => createHmac('sha256', s).update(b).digest('hex');
+  it('accepts the signature TextBee computes: HMAC-SHA256 of the exact body, as hex', () => { expect(textbeeSignatureValid(secret, body, sign())).toBe(true); expect(textbeeSignatureValid(secret, body, sign().toUpperCase())).toBe(true); });
+  it('refuses a wrong secret, a changed body, and a missing, short or malformed signature', () => {
+    expect(textbeeSignatureValid(secret, body, sign('other-secret-value-1234567'))).toBe(false); expect(textbeeSignatureValid(secret, body + ' ', sign())).toBe(false);
+    expect(textbeeSignatureValid(secret, body, undefined)).toBe(false); expect(textbeeSignatureValid(secret, body, '')).toBe(false); expect(textbeeSignatureValid(secret, body, 'abc')).toBe(false); expect(textbeeSignatureValid('', body, sign())).toBe(false);
   });
 });
 

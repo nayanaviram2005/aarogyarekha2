@@ -4,6 +4,9 @@ import { warmApi } from './lib/warm';
 import { AuthProvider, useAuth } from './auth/AuthProvider';
 import { EncounterPage } from './screens/EncounterPage';
 import { HomePage } from './screens/HomePage';
+import { DoctorHomePage } from './screens/DoctorHomePage';
+import { DoctorEncounterPage } from './screens/DoctorEncounterPage';
+import { RoleHome } from './screens/RoleHome';
 import { IntakePage } from './screens/IntakePage';
 import { Shell } from './screens/Shell';
 import { ScenariosPage } from './screens/ScenariosPage';
@@ -11,6 +14,7 @@ import { CampBatchPage } from './screens/CampBatchPage';
 import { OfflinePage } from './screens/OfflinePage';
 import { SettingsPage } from './screens/SettingsPage';
 import { AdminPage } from './screens/AdminPage';
+import { MoveRecordsPage } from './screens/MoveRecordsPage';
 import { PlatformPage } from './screens/PlatformPage';
 import { ReferralsPage } from './screens/ReferralsPage';
 import { BreakGlassPage } from './screens/BreakGlassPage';
@@ -27,12 +31,16 @@ function Gate() {
   return (
     <Routes>
       <Route element={<Shell />}>
-        <Route index element={<HomePage />} />
+        <Route index element={<RoleHome />} />
+        <Route path="queue" element={<HomePage />} />
+        <Route path="doctor" element={<DoctorHomePage />} />
+        <Route path="doctor/encounters/:id" element={<DoctorEncounterPage />} />
         <Route path="intake" element={<IntakePage />} />
         <Route path="scenarios" element={<ScenariosPage />} />
         <Route path="camp" element={<CampBatchPage />} />
         <Route path="offline" element={<OfflinePage />} />
         <Route path="admin" element={<AdminPage />} />
+        <Route path="move-records" element={<MoveRecordsPage />} />
         <Route path="platform" element={<PlatformPage />} />
         <Route path="settings" element={<SettingsPage />} />
         <Route path="referrals" element={<ReferralsPage />} />

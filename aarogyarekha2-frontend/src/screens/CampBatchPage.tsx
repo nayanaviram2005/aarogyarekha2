@@ -5,6 +5,7 @@ import { NOTICE_TEXT } from '../components/ConsentForm';
 import { Banner } from '../components/Provenance';
 import { blankRow, isBlank, processRow, rowProblem, type CampRow } from '../lib/camp';
 import { LANGUAGES } from '../lib/format';
+import { asksConsent, useMe } from './meContext';
 import { PaneFrame } from './PaneFrame';
 import { useQueue } from './queueContext';
 
@@ -17,6 +18,7 @@ export function CampBatchPage() {
 
 function Camp() {
   const { api } = useAuth();
+  const asks = asksConsent(useMe(), 'care_triage');
   const queue = useQueue();
   const [rows, setRows] = useState<CampRow[]>(() => Array.from({ length: 5 }, newRow));
   const [witness, setWitness] = useState('');
@@ -32,19 +34,19 @@ function Camp() {
     setBusy(true);
     for (const r of latest.current.filter(x => !isBlank(x) && x.status !== 'done')) {
       patch(r.key, { status: 'run', message: undefined });
-      const out = await processRow(api, latest.current.find(x => x.key === r.key)!, witness);
+      const out = await processRow(api, latest.current.find(x => x.key === r.key)!, witness, asks);
       patch(r.key, out);
     }
     setBusy(false); void queue.refresh();
   }
 
-  const problemsNow = todo.map(r => ({ r, p: rowProblem(r, witness) })).filter(x => x.p);
+  const problemsNow = todo.map(r => ({ r, p: rowProblem(r, witness, asks) })).filter(x => x.p);
 
   return (
     <>
       <header><h2>Camp registration</h2><p className="muted small">Register and queue many people in one sitting. {doneCount > 0 && <strong>{doneCount} saved.</strong>}</p></header>
 
-      <section className="block" aria-label="Consent">
+      {asks && <section className="block" aria-label="Consent">
         <div className="block__head"><h3>Consent</h3></div>
         <div className="block__body">
           <p className="small">Read this to each person, or their guardian, before ticking their consent box.</p>
@@ -52,13 +54,13 @@ function Camp() {
           <p className="tiny muted">Draft wording. Have it reviewed before use with real patients.</p>
           <div className="field" style={{ maxWidth: 320 }}><label htmlFor="camp-witness">Witness name (for all spoken consents in this sitting)</label><input id="camp-witness" className="input" value={witness} onChange={e => setWitness(e.target.value)} maxLength={120} disabled={busy} /></div>
         </div>
-      </section>
+      </section>}
 
       <section className="block" aria-label="People">
         <div className="block__head"><h3>People</h3></div>
         <div className="block__body block__body--flush" style={{ overflowX: 'auto' }}>
           <table className="table table--wide">
-            <thead><tr><th>Name</th><th>Sex</th><th>Age</th><th>Language</th><th>Complaint</th><th>Temp °C</th><th>Consent</th><th>Status</th></tr></thead>
+            <thead><tr><th>Name</th><th>Sex</th><th>Age</th><th>Language</th><th>Complaint</th><th>Temp °C</th>{asks && <th>Consent</th>}<th>Status</th></tr></thead>
             <tbody>
               {rows.map((r, i) => {
                 const locked = busy || r.status === 'done';
@@ -70,8 +72,8 @@ function Camp() {
                     <td style={{ minWidth: 128 }}><select aria-label={`Language, row ${i + 1}`} className="select" value={r.language} onChange={e => patch(r.key, { language: e.target.value })} disabled={locked}>{LANGUAGES.map(l => <option key={l.value} value={l.value}>{l.label}</option>)}</select></td>
                     <td style={{ minWidth: 200 }}><input aria-label={`Complaint, row ${i + 1}`} className="input" lang={r.language} value={r.complaint} onChange={e => patch(r.key, { complaint: e.target.value })} disabled={locked} maxLength={2000} /></td>
                     <td><input aria-label={`Temperature, row ${i + 1}`} className="input" inputMode="decimal" style={{ width: 72 }} value={r.temperature} onChange={e => patch(r.key, { temperature: e.target.value })} disabled={locked} /></td>
-                    <td style={{ minWidth: 220 }}><label className="small"><input type="checkbox" aria-label={`Consent given, row ${i + 1}`} checked={r.consented} onChange={e => patch(r.key, { consented: e.target.checked })} disabled={locked} /> Read and agreed</label>
-                      <label className="tiny" style={{ display: 'block' }}><input type="checkbox" aria-label={`Anonymous training copy agreed, row ${i + 1}`} checked={!!r.training} onChange={e => patch(r.key, { training: e.target.checked })} disabled={locked || !r.consented} /> Also agrees to an anonymous training copy</label></td>
+                    {asks && <td style={{ minWidth: 220 }}><label className="small"><input type="checkbox" aria-label={`Consent given, row ${i + 1}`} checked={r.consented} onChange={e => patch(r.key, { consented: e.target.checked })} disabled={locked} /> Read and agreed</label>
+                      <label className="tiny" style={{ display: 'block' }}><input type="checkbox" aria-label={`Anonymous training copy agreed, row ${i + 1}`} checked={!!r.training} onChange={e => patch(r.key, { training: e.target.checked })} disabled={locked || !r.consented} /> Also agrees to an anonymous training copy</label></td>}
                     <td className="small" aria-live="polite">
                       {r.status === 'run' && 'Saving…'}
                       {r.status === 'done' && <span>{r.message}{r.encounterId && <> <Link to={`/encounters/${r.encounterId}`}>Open</Link></>}</span>}

@@ -7,6 +7,7 @@ import { z } from 'zod';
 import sjson from 'secure-json-parse';
 import type { Config } from './config.js';
 import type { Deps, AuditEvent, UserReader } from './deps.js';
+import { makeConsentPolicy } from './intake/consentPolicy.js';
 import { APP_NAME } from './appInfo.js';
 import { registerIntakeRoutes } from './routes/intake.js';
 import { registerViewRoutes } from './routes/views.js';
@@ -20,6 +21,7 @@ import { registerFollowupRoutes } from './routes/followups.js';
 import { registerPatientRoutes } from './routes/patients.js';
 import { registerRecordRoutes } from './routes/records.js';
 import { registerAdminRoutes } from './routes/admin.js';
+import { registerFhirToolRoutes } from './routes/fhirTools.js';
 import { registerReferralBoardRoutes } from './routes/referralBoard.js';
 import { registerHistoryRoutes } from './routes/history.js';
 import { registerTrendRoutes } from './routes/trends.js';
@@ -43,7 +45,16 @@ declare module 'fastify' {
 const FHIR = 'application/fhir+json; charset=utf-8';
 const uuid = z.string().uuid();
 
-export async function buildApp(config: Pick<Config, 'allowedOrigins'> & { triageRuleSet?: { name: string; version: string }; uploadMaxMb?: number; requireMfa?: boolean; rateLimitPerMinute?: number; accessBudgetPerHour?: number; ocrPhotos?: 'local' | 'ai' | 'ai_then_local'; aiReaderConsent?: 'required' | 'skip' }, deps: Deps): Promise<FastifyInstance> {
+export async function buildApp(config: Pick<Config, 'allowedOrigins'> & { triageRuleSet?: { name: string; version: string }; uploadMaxMb?: number; requireMfa?: boolean; rateLimitPerMinute?: number; accessBudgetPerHour?: number; ocrPhotos?: 'local' | 'ai' | 'ai_then_local'; aiReaderConsent?: 'required' | 'skip'; consentRequired?: readonly string[] }, deps: Deps): Promise<FastifyInstance> {
+  const consentPolicy = makeConsentPolicy(config.consentRequired);
+  const baseWriter = deps.userWriter;
+  deps = {
+    ...deps, consentPolicy,
+    userWriter: (token, userId) => {
+      const w = baseWriter(token, userId);
+      return { ...w, hasActiveConsent: (patientId, purpose) => (consentPolicy.required(purpose) ? w.hasActiveConsent(patientId, purpose) : Promise.resolve(true)) };
+    },
+  };
   const app = Fastify({
     genReqId: () => randomUUID(),
     disableRequestLogging: true,
@@ -125,7 +136,7 @@ export async function buildApp(config: Pick<Config, 'allowedOrigins'> & { triage
     return false;
   };
 
-  const routeCtx = { ocrPhotos: config.ocrPhotos ?? ('local' as const), skipAiReaderConsent: config.aiReaderConsent === 'skip', app, deps, authenticate, fail, base, auditOrFail, requireMfa, mfaRequired: config.requireMfa === true, jobs: new JobQueue(), triageRuleSet: config.triageRuleSet ?? { name: RULESET_DRAFT.name, version: RULESET_DRAFT.version } };
+  const routeCtx = { ocrPhotos: config.ocrPhotos ?? ('local' as const), skipAiReaderConsent: config.aiReaderConsent === 'skip' || !consentPolicy.required('external_ai_processing'), consentPolicy, app, deps, authenticate, fail, base, auditOrFail, requireMfa, mfaRequired: config.requireMfa === true, jobs: new JobQueue(), triageRuleSet: config.triageRuleSet ?? { name: RULESET_DRAFT.name, version: RULESET_DRAFT.version } };
   const helpers = registerIntakeRoutes(routeCtx);
   registerViewRoutes(routeCtx);
   registerReviewRoutes(routeCtx, helpers);
@@ -139,6 +150,7 @@ export async function buildApp(config: Pick<Config, 'allowedOrigins'> & { triage
   registerPatientRoutes(routeCtx, helpers);
   registerRecordRoutes(routeCtx, helpers);
   registerAdminRoutes(routeCtx, helpers);
+  registerFhirToolRoutes(routeCtx, helpers);
   registerHistoryRoutes(routeCtx, helpers);
   registerTrendRoutes(routeCtx, helpers);
   registerNoteRoutes(routeCtx, helpers);

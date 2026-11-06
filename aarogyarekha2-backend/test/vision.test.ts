@@ -27,9 +27,9 @@ describe('parseVisionReply', () => {
     const r = parseVisionReply('```json\n' + reply([{ name: ' Hemoglobin ', value: '9.1', unit: 'g/dL', referenceRange: '12-15', flag: 'low' }]) + '\n```');
     expect(r.rows).toEqual([{ name: 'Hemoglobin', value: '9.1', unit: 'g/dL', referenceRange: '12-15', flag: 'low' }]); expect(r.dropped).toBe(0);
   });
-  it('drops malformed rows, unknown flags, and rows the non-diagnostic guard rejects', () => {
-    const r = parseVisionReply(reply([{ name: 'ESR', value: '30' }, { name: 'X' }, { name: 'Y', value: '1', flag: 'critical' }, { name: 'This is dengue fever', value: '1' }, 'junk']));
-    expect(r.rows.map(x => x.name)).toEqual(['ESR']); expect(r.dropped).toBe(4);
+  it('drops malformed rows and rows the non-diagnostic guard rejects, and reads unknown flags as none', () => {
+    const r = parseVisionReply(reply([{ name: 'ESR', value: '30' }, { name: 'X' }, { name: 'Y', value: '1', flag: 'banana' }, { name: 'This is dengue fever', value: '1' }, 'junk']));
+    expect(r.rows.map(x => x.name)).toEqual(['ESR', 'Y']); expect(r.rows[1]!.flag).toBeNull(); expect(r.dropped).toBe(3);
   });
   it('caps the number of rows', () => { expect(parseVisionReply(reply(Array.from({ length: 200 }, (_, i) => ({ name: `T${i}`, value: '1' })))).rows.length).toBe(60); });
   it('anything that is not the expected JSON is a bad response', () => {

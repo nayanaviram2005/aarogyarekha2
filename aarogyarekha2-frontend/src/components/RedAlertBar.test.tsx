@@ -38,7 +38,7 @@ describe('RedAlertBar', () => {
   });
   it('goes away, and the title goes back, once the patient is being seen', () => {
     h.queue.entries = [entry('1')]; const { ui } = bar(); const { rerender } = render(ui()); expect(document.title).toBe('(1 RED) AarogyaRekha');
-    h.queue.entries = [entry('1', { queueStatus: 'in_review' })]; rerender(ui()); expect(screen.queryByRole('alert')).toBeNull(); expect(document.title).toBe('AarogyaRekha');
+    h.queue.entries = [entry('1', { calledInBy: 'x' })]; rerender(ui()); expect(screen.queryByRole('alert')).toBeNull(); expect(document.title).toBe('AarogyaRekha');
   });
 });
 

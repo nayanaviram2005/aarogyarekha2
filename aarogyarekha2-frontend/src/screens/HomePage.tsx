@@ -21,7 +21,8 @@ export function HomePage() {
 }
 
 function StartHere() {
-  const { entries, loading } = useQueue();
+  const { entries: all, loading } = useQueue();
+  const entries = all.filter(e => !e.assignedDoctorId);
   const me = useMe();
   const nav = useNavigate();
   const reviewer = !!me?.memberships.some(m => canReviewAt(me, m.facilityId));

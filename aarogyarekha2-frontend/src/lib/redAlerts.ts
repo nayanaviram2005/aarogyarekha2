@@ -2,7 +2,7 @@ import type { QueueEntry } from './types';
 
 export function redAlerts(entries: QueueEntry[], userId: string | undefined, facilityIds: string[]): QueueEntry[] {
   return entries.filter(e =>
-    e.urgencyCode === 'red' && e.queueStatus !== 'in_review' && (e.facilityId === undefined || facilityIds.includes(e.facilityId))
+    e.urgencyCode === 'red' && !e.calledInBy && (e.facilityId === undefined || facilityIds.includes(e.facilityId))
     && (!e.assignedDoctorId || e.assignedDoctorId === userId));
 }
 

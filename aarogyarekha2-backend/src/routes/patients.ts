@@ -16,8 +16,49 @@ const body = z.object({
   confirmNotDuplicate: z.boolean().optional(),
 }).strict().refine(b => b.birthDate !== undefined || b.ageYears !== undefined, { message: 'Give a birth date or an age.', path: ['ageYears'] });
 
+const phoneBody = z.object({ phone: z.union([z.string().trim().regex(/^\+?[0-9][0-9 -]{7,14}$/, 'Phone number looks wrong.').transform(s => s.replace(/[ -]/g, '')), z.null()]) }).strict();
+const idParam = z.string().uuid();
+
 export function registerPatientRoutes(c: RouteCtx, h: RouteHelpers): void {
   const { app, authenticate, fail } = c;
+
+  app.get('/patients/:id/phone', { preHandler: authenticate }, async (req, reply) => {
+    const id = idParam.safeParse((req.params as { id: string }).id);
+    if (!id.success) return fail(reply, 400, 'invalid', 'Patient id must be a UUID.');
+    const p = await req.reader!.getPatient(id.data).catch(() => undefined);
+    if (p === undefined) return fail(reply, 502, 'transient', 'The patient could not be loaded. Try again.');
+    if (!p) return fail(reply, 404, 'not-found', 'No such patient, or you do not have access.');
+    await h.note(req, { action: 'read', entityType: 'patient_phone', entityId: p.id, patientId: p.id, facilityId: p.registered_facility_id, outcome: 'success' });
+    return { phone: p.phone ?? null };
+  });
+
+  app.get('/patients/:id/abha', { preHandler: authenticate }, async (req, reply) => {
+    const id = idParam.safeParse((req.params as { id: string }).id);
+    if (!id.success) return fail(reply, 400, 'invalid', 'Patient id must be a UUID.');
+    const p = await req.reader!.getPatient(id.data).catch(() => undefined);
+    if (p === undefined) return fail(reply, 502, 'transient', 'The patient could not be loaded. Try again.');
+    if (!p) return fail(reply, 404, 'not-found', 'No such patient, or you do not have access.');
+    const ids = await req.reader!.getIdentifiers(p.id).catch(() => undefined);
+    if (ids === undefined) return fail(reply, 502, 'transient', 'The identifiers could not be loaded. Try again.');
+    await h.note(req, { action: 'read', entityType: 'patient_identifier', entityId: p.id, patientId: p.id, facilityId: p.registered_facility_id, outcome: 'success' });
+    return { abhaNumber: ids.find(i => i.system === 'abha_number')?.value ?? null, abhaAddress: ids.find(i => i.system === 'abha_address')?.value ?? null };
+  });
+
+  app.patch('/patients/:id/phone', { preHandler: authenticate, config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (req, reply) => {
+    const id = idParam.safeParse((req.params as { id: string }).id);
+    if (!id.success) return fail(reply, 400, 'invalid', 'Patient id must be a UUID.');
+    const parsed = phoneBody.safeParse(req.body);
+    if (!parsed.success) return h.invalid(reply, parsed.error);
+    const p = await req.reader!.getPatient(id.data).catch(() => undefined);
+    if (p === undefined) return fail(reply, 502, 'transient', 'The patient could not be loaded. Try again.');
+    if (!p) return fail(reply, 404, 'not-found', 'No such patient, or you do not have access.');
+    try {
+      const changed = await h.writerFor(req).updatePatientPhone(p.id, parsed.data.phone);
+      if (!changed) { await h.note(req, { action: 'update', entityType: 'patient_phone', entityId: p.id, patientId: p.id, facilityId: p.registered_facility_id, outcome: 'denied' }); return fail(reply, 403, 'forbidden', 'You are not allowed to change this patient\'s phone number.'); }
+      await h.note(req, { action: 'update', entityType: 'patient_phone', entityId: p.id, patientId: p.id, facilityId: p.registered_facility_id, outcome: 'success', details: { cleared: parsed.data.phone === null } });
+      return { phone: parsed.data.phone };
+    } catch (err) { return h.dbFail(req, reply, err); }
+  });
 
   app.post('/patients', { preHandler: authenticate, config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async (req, reply) => {
     const parsed = body.safeParse(req.body);

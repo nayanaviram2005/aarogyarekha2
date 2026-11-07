@@ -42,7 +42,7 @@ export interface QueueEntry {
   queueStatus: string | null; waitingSince: string | null; assessmentVersion: number | null;
   engineTier: number | null;
   reviewed: boolean;
-  assignedDoctorId?: string | null; handedOffAt?: string | null; releasedAt?: string | null;
+  assignedDoctorId?: string | null; handedOffAt?: string | null; releasedAt?: string | null; calledInBy?: string | null;
   documents?: QueueDocument[];
 }
 export interface QueueDocument { id: string; name: string | null; mimeType: string; kind: string }
@@ -91,7 +91,7 @@ export interface EncounterSummary {
     signals: { signal_code: string; kind: string; source: string; weight: number | null; display_text: string | null }[];
   };
   followUps: { field_code: string | null; question_text: string; status: string; answer_text: string | null }[];
-  queue: { urgency_code: string; status: string; entered_at: string; assigned_doctor?: string | null; handed_off_at?: string | null; released_at?: string | null } | null;
+  queue: { urgency_code: string; status: string; entered_at: string; assigned_doctor?: string | null; handed_off_at?: string | null; released_at?: string | null; assigned_to?: string | null } | null;
   reviews: { id: string; action: string; assessment_id: string | null; reviewer_id: string; reviewer_name: string | null; from_urgency_code: string | null; to_urgency_code: string | null; reason: string | null; created_at: string }[];
 }
 
@@ -240,6 +240,7 @@ export interface NewPatient {
 }
 export interface UserWriter {
   registerPatient(p: NewPatient): Promise<{ id: string; publicRef: string }>;
+  updatePatientPhone(patientId: string, phone: string | null): Promise<boolean>;
   hasActiveConsent(patientId: string, purpose: NewConsent['purpose']): Promise<boolean>;
   recordConsent(c: NewConsent): Promise<{ id: string }>;
   createEncounter(e: NewEncounter): Promise<EncounterRow>;

@@ -31,7 +31,7 @@ export interface QueueEntry {
   queueStatus: string | null; waitingSince: string | null; assessmentVersion: number | null;
   engineTier: number | null;
   reviewed: boolean;
-  assignedDoctorId?: string | null; handedOffAt?: string | null; releasedAt?: string | null;
+  assignedDoctorId?: string | null; handedOffAt?: string | null; releasedAt?: string | null; calledInBy?: string | null;
   order?: QueueOrder;
   documents?: QueueDocument[];
 }
@@ -69,7 +69,7 @@ export interface EncounterSummary {
     signals: { signal_code: string; kind: string; source: string; weight: number | null; display_text: string | null }[];
   };
   followUps: { field_code: string | null; question_text: string; status: string; answer_text: string | null }[];
-  queue: { urgency_code: UrgencyCode; status: string; entered_at: string; assigned_doctor?: string | null; handed_off_at?: string | null; released_at?: string | null } | null;
+  queue: { urgency_code: UrgencyCode; status: string; entered_at: string; assigned_doctor?: string | null; handed_off_at?: string | null; released_at?: string | null; assigned_to?: string | null } | null;
   consentActive: boolean | null;
   reviews: ReviewRecord[];
 }
@@ -203,6 +203,9 @@ export interface Api {
   patients(q?: string): Promise<PatientBrief[]>;
   summary(encounterId: string): Promise<EncounterSummary>;
   registerPatient(body: RegisterInput): Promise<{ id: string; publicRef: string }>;
+  patientAbha(patientId: string): Promise<{ abhaNumber: string | null; abhaAddress: string | null }>;
+  patientPhone(patientId: string): Promise<string | null>;
+  setPatientPhone(patientId: string, phone: string | null): Promise<string | null>;
   recordConsent(patientId: string, body: ConsentInput): Promise<{ id: string }>;
   createEncounter(body: EncounterInput): Promise<{ id: string; status: string }>;
   addSymptom(encounterId: string, body: SymptomInput): Promise<{ id: string }>;

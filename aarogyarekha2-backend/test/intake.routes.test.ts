@@ -42,6 +42,7 @@ const reader = (token: string): UserReader => {
 };
 const writer = (_t: string, _u: string): UserWriter => ({
   async registerPatient() { return { id: 'p-new', publicRef: 'AR-NEW' }; },
+  async updatePatientPhone() { return true; },
   async hasActiveConsent() { s.writerCalls.push('consent-check'); return s.consent; },
   async recordConsent(c) { if (s.failWrite) throw s.failWrite; s.consents.push(c); s.consent = true; return { id: 'consent-1' }; },
   async createEncounter(e) { if (s.failWrite) throw s.failWrite; const r = encRow({ patient_id: e.patientId, facility_id: e.facilityId, scenario: e.scenario, language: e.language }); s.encounters.set(r.id, r); return r; },

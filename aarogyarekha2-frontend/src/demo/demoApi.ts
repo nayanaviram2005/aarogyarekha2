@@ -322,6 +322,9 @@ export function createDemoApi(opts: { rulesApproved: boolean }): Api {
     },
     me: () => wait({ userId: 'demo-user', displayName: 'Demo Nurse', memberships: [{ facilityId: 'f1', facilityName: 'Seed PHC Khordha', facilityType: 'phc', role: 'nurse' }] }),
     queue: () => wait({ generatedAt: new Date().toISOString(), entries: withOrder(recs.filter(r => ['submitted', 'in_review'].includes(r.summary.encounter.status)).map(r => toEntry(r.summary)).sort((a, b) => sortKey(a) - sortKey(b) || Number(a.assessed) - Number(b.assessed) || Number(b.vulnerable) - Number(a.vulnerable) || Date.parse(a.waitingSince!) - Date.parse(b.waitingSince!))) }),
+    patientAbha: async () => ({ abhaNumber: null, abhaAddress: null }),
+    patientPhone: async () => null,
+    setPatientPhone: async (_id, phone) => phone,
     registerPatient: async b => {
       const same = patients.filter(p => p.full_name.toLowerCase() === b.fullName.trim().toLowerCase());
       if (same.length && !b.confirmNotDuplicate) throw new ApiError(409, 'Someone with the same name and age is already registered. Check the list, or confirm this is a different person.', same.map(p => ({ id: p.id, publicRef: p.public_ref, fullName: p.full_name, sex: p.sex, birthDate: p.birth_date, ageYears: p.age_years_reported })));

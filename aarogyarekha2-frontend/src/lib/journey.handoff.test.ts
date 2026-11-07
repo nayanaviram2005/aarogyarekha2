@@ -12,8 +12,8 @@ describe('journey where nurses hand patients to a doctor', () => {
   it('once sent, it waits for that doctor, and says so while the doctor is seeing the patient', () => {
     expect(j({ handedToName: 'Dr Rao' })).toMatchObject({ next: 'with_doctor', title: 'Waiting for Dr Rao' });
     expect(j({ handedToName: 'Dr Rao' }).steps[3]!.note).toBe('Waiting for doctor');
-    expect(j({ queueStatus: 'in_review', handedToName: 'Dr Rao' })).toMatchObject({ next: 'with_doctor', title: 'With Dr Rao' });
-    expect(j({ queueStatus: 'in_review' }).title).toBe('With a doctor');
+    expect(j({ queueStatus: 'in_review', beingSeen: true, handedToName: 'Dr Rao' })).toMatchObject({ next: 'with_doctor', title: 'With Dr Rao' });
+    expect(j({ queueStatus: 'in_review', beingSeen: true }).title).toBe('With a doctor');
   });
   it('sign-off still comes first, and a finished visit still reads as finished', () => {
     expect(j({ signedOff: false }).next).toBe('signoff');

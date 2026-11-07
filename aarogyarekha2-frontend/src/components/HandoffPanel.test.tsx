@@ -36,7 +36,7 @@ describe('HandoffPanel', () => {
     await user.click(screen.getByRole('radio', { name: /Dr Sen/ })); await user.click(screen.getByRole('button', { name: 'Move to Dr Sen' })); await waitFor(() => expect(api.handOff).toHaveBeenCalledWith('e1', 'id-Dr Sen'));
   });
   it('once a doctor is seeing the patient there is nothing to choose', () => {
-    view({ s: summary({ queue: { ...waiting, status: 'in_review', assigned_doctor: 'id-Dr Rao' } }) });
+    view({ s: summary({ queue: { ...waiting, status: 'in_review', assigned_doctor: 'id-Dr Rao', assigned_to: 'id-Dr Rao' } }) });
     expect(screen.getByText('Dr Rao is seeing this patient.')).toBeInTheDocument(); expect(screen.queryByRole('radio')).toBeNull(); expect(screen.queryByRole('button', { name: /left without waiting/ })).toBeNull();
   });
   it('falls back to the nurse visit panel where the facility has no doctor', () => { view({ directory: dir([]) }); expect(screen.getByText('Nurse completes the visit')).toBeInTheDocument(); });

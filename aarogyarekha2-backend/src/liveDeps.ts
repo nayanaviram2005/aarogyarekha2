@@ -188,7 +188,7 @@ export function makeLiveDeps(config: Config, pool: pg.Pool): Deps {
           if (rows.length === 0) return [];
           const ids = rows.map(r => r.id as string);
           const [qi, rv, as, dc] = await Promise.all([
-            sb.from('queue_items').select('encounter_id, urgency_code, status, entered_at, assigned_doctor, handed_off_at, released_at').in('encounter_id', ids),
+            sb.from('queue_items').select('encounter_id, urgency_code, status, entered_at, assigned_doctor, handed_off_at, released_at, assigned_to').in('encounter_id', ids),
             sb.from('review_actions').select('assessment_id').in('encounter_id', ids).in('action', ['approve', 'override_urgency']),
             sb.from('triage_assessments').select('id, encounter_id, version, urgency_code, note').in('encounter_id', ids).order('version', { ascending: false }),
             sb.from('documents').select('id, encounter_id, kind, mime_type, original_filename').in('encounter_id', ids).eq('scan_status', 'clean').order('created_at', { ascending: true }),
@@ -221,7 +221,7 @@ export function makeLiveDeps(config: Config, pool: pg.Pool): Deps {
               vulnerable: note.vulnerable === true,
               queueStatus: q?.status ?? null, waitingSince: q?.entered_at ?? r.submitted_at ?? r.created_at ?? null,
               assessmentVersion: a?.version ?? null,
-              assignedDoctorId: q?.assigned_doctor ?? null, handedOffAt: q?.handed_off_at ?? null, releasedAt: q?.released_at ?? null,
+              assignedDoctorId: q?.assigned_doctor ?? null, handedOffAt: q?.handed_off_at ?? null, releasedAt: q?.released_at ?? null, calledInBy: q?.assigned_to ?? null,
               documents: docsBy.get(r.id) ?? [],
             };
           });
@@ -238,7 +238,7 @@ export function makeLiveDeps(config: Config, pool: pg.Pool): Deps {
             sb.from('vitals').select(VITAL_COLS).eq('encounter_id', id).order('measured_at'),
             sb.from('triage_assessments').select('id, version, created_at, urgency_code, note').eq('encounter_id', id).order('version', { ascending: false }).limit(1),
             sb.from('info_requests').select('field_code, question_text, status, answer_text').eq('encounter_id', id).order('created_at'),
-            sb.from('queue_items').select('urgency_code, status, entered_at, assigned_doctor, handed_off_at, released_at').eq('encounter_id', id).maybeSingle(),
+            sb.from('queue_items').select('urgency_code, status, entered_at, assigned_doctor, handed_off_at, released_at, assigned_to').eq('encounter_id', id).maybeSingle(),
             sb.from('review_actions').select('id, action, assessment_id, reviewer_id, from_urgency_code, to_urgency_code, reason, created_at').eq('encounter_id', id).order('created_at'),
           ]);
           for (const r of [pat, sym, vit, asm, fu, qi, rv]) if (r.error) throw new Error(r.error.message);
@@ -294,6 +294,10 @@ export function makeLiveDeps(config: Config, pool: pg.Pool): Deps {
             preferred_language: p.preferredLanguage, phone: p.phone ?? null, village_town: p.villageTown ?? null, district: p.district ?? null, state: p.state ?? null, pincode: p.pincode ?? null, created_by: userId,
           }).select('id, public_ref').single()) as unknown as { id: string; public_ref: string };
           return { id: r.id, publicRef: r.public_ref };
+        },
+        async updatePatientPhone(patientId, phone) {
+          const r = ok(await sb.from('patients').update({ phone }).eq('id', patientId).is('deleted_at', null).select('id'));
+          return ((r as unknown as unknown[]) ?? []).length > 0;
         },
         async createEncounter(e) {
           const r = ok(await sb.from('encounters').insert({

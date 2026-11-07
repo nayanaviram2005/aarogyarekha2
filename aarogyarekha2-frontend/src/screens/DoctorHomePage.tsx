@@ -21,8 +21,8 @@ function DoctorStart() {
   const { api } = useAuth();
   const facilityId = doctorFacilityIds(me)[0] ?? null;
   const lists = useMemo(() => doctorLists(entries, me?.userId, doctorFacilityIds(me)), [entries, me]);
-  const next = lists.mine.find(e => e.queueStatus === 'in_review') ?? lists.mine[0] ?? lists.open[0] ?? null;
-  const seeing = lists.mine.some(e => e.queueStatus === 'in_review');
+  const next = lists.mine.find(e => !!e.calledInBy) ?? lists.mine[0] ?? lists.open[0] ?? null;
+  const seeing = lists.mine.some(e => !!e.calledInBy);
   return (
     <div className="starthere">
       <header><h2>My patients</h2><p className="muted small">Patients appear once a nurse has signed off the priority and sent them to you, most urgent first.</p></header>

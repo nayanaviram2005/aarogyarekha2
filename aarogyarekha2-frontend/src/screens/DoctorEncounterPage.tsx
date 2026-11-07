@@ -118,7 +118,7 @@ function DoctorWorkspace({ summary: s, onChanged }: { summary: EncounterSummary;
         <section className="block" aria-label="Visit">
           <div className="block__head"><h3>Visit</h3></div>
           <div className="block__body">
-            <VisitPanel bare api={api} summary={s} canReview={doctorHere} reviewedCurrent={!!currentReview} onChanged={refresh} />
+            <VisitPanel bare requireCallIn api={api} summary={s} canReview={doctorHere} reviewedCurrent={!!currentReview} onChanged={refresh} />
             <DoctorNotesPanel api={api} encounterId={s.encounter.id} signedOff={!!currentReview} canWrite={doctorHere} disabled={s.consentActive === false} />
           </div>
         </section>

@@ -50,9 +50,9 @@ describe('VisitPanel', () => {
 
 const entry = (o: Partial<QueueEntry>): QueueEntry => ({ encounterId: 'e' + Math.random(), assessed: true, tier: 2, queueStatus: 'waiting', ...o }) as QueueEntry;
 describe('QueueCounts', () => {
-  it('counts who waits at each priority, who is in review, and not assessed', () => {
+  it('counts who waits at each priority, who is in review, and waiting for triage', () => {
     render(<QueueCounts entries={[entry({ tier: 1 }), entry({ tier: 2 }), entry({ tier: 2 }), entry({ tier: null, assessed: false }), entry({ queueStatus: 'in_review' })]} doneCount={7} showingDone={false} onShowDone={() => {}} />);
-    expect(screen.getByText(/4 waiting/)).toBeInTheDocument(); expect(screen.getByText(/1 immediate, 2 very urgent/)).toBeInTheDocument(); expect(screen.getByText(/1 not assessed/)).toBeInTheDocument();
+    expect(screen.getByText(/4 waiting/)).toBeInTheDocument(); expect(screen.getByText(/1 immediate, 2 very urgent/)).toBeInTheDocument(); expect(screen.getByText(/1 waiting for triage/)).toBeInTheDocument();
     expect(screen.getByText(/1 in review/)).toBeInTheDocument(); expect(screen.getByRole('button', { name: 'Done today (7)' })).toBeInTheDocument();
   });
   it('the done button toggles and says how to get back', async () => {

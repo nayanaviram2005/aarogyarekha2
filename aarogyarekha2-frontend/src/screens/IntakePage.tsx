@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../auth/AuthProvider';
 import { useI18n } from '../i18n/I18n';
 import { AI_NOTICE_VERSION, ConsentForm } from '../components/ConsentForm';
@@ -38,7 +38,6 @@ function Intake() {
   const { api } = useAuth();
   const { t } = useI18n();
   const queue = useQueue();
-  const nav = useNavigate();
 
   const [q, setQ] = useState('');
   const [results, setResults] = useState<PatientBrief[] | null>(null);
@@ -138,6 +137,14 @@ function Intake() {
     return { vitalValues, symptomRows };
   }
 
+  const [queuedNames, setQueuedNames] = useState<string[]>([]);
+  const [queuedNotes, setQueuedNotes] = useState<string[]>([]);
+  function resetForNext() {
+    done.current = { encounterId: null, keys: new Set() }; docIds.current = {};
+    setPatient(null); setQ(''); setResults(null); setSearchErr(null); setRegistering(false); setRecordFiles([]); setIdentity(null); setRegNote(null); setFresh(false);
+    setScenario('opd_queue'); setLanguage('en'); setComplaint(''); setTpl({}); setVitals({}); setSymptoms([blankSymptom()]); setConsciousness(''); setOxygen('');
+    setSteps([]); setBusy(false); setProblem(null); setNeedConsent(false); setSavedId(null); setFormErr(null);
+  }
   const staffName = useMe()?.displayName?.trim() || null;
   async function run(e?: FormEvent, justRegistered?: PatientBrief) {
     e?.preventDefault();
@@ -159,7 +166,6 @@ function Intake() {
         { key: `read-${r.key}`, label: `Read ${r.file.name}`, go: async () => { try { await api.extractDocument(docIds.current[r.key]!, language as 'en' | 'hi' | 'or'); } catch { } } },
       ]),
       { key: 'submit', label: 'Submit to the queue', go: () => api.submit(done.current.encounterId!) },
-      { key: 'assess', label: 'Assess priority', go: () => api.assess(done.current.encounterId!) },
     ];
     setSteps(plan.map(p => ({ key: p.key, label: p.label, status: done.current.keys.has(p.key) ? 'done' : 'todo' })));
     const mark = (key: string, status: Status) => setSteps(cur => cur.map(s => (s.key === key ? { ...s, status } : s)));
@@ -171,21 +177,23 @@ function Intake() {
       catch (err) {
         mark(p.key, 'fail'); setBusy(false);
         const ae = err as ApiError;
-        if (p.key === 'assess' && ae.isRulesNotApproved) { setSavedId(done.current.encounterId); setProblem({ kind: 'warn', title: 'Saved, but not assessed', text: 'The patient is in the queue. Triage rules are not approved yet, so no priority could be set. A qualified reviewer must approve the rule set first.' }); void queue.refresh(); return; }
         if (ae.isConsent) { setNeedConsent(true); return; }
         setProblem({ kind: 'error', title: 'Not completed', text: `${(err as Error).message} Your entries are kept. Try again to continue from this step.` });
         if (done.current.encounterId) setSavedId(done.current.encounterId);
         return;
       }
     }
-    setBusy(false); void queue.refresh();
-    nav(`/encounters/${done.current.encounterId}`);
+    const encounterId = done.current.encounterId!; const who = pt.full_name;
+    void api.assess(encounterId).then(() => undefined, (err: unknown) => { setQueuedNotes(cur => [...cur, `${who}: the priority check did not run (${(err as Error).message}). Open them from the queue to run it.`]); }).finally(() => { void queue.refresh(); });
+    resetForNext(); setQueuedNames(cur => [who, ...cur].slice(0, 5)); void queue.refresh();
   }
 
   if (!patient) {
     return (
       <>
         <header><h2>{t('intake.title')}</h2><p className="muted small">Find the patient, then enter what has been observed. If they are not registered yet, register them here.</p></header>
+        {queuedNames.length > 0 && <Banner kind="info" title={`${queuedNames[0]} is in the queue`}>The priority check is running in the background. Register the next patient, or open anyone from the queue.{queuedNames.length > 1 && <> Also queued: {queuedNames.slice(1).join(', ')}.</>}</Banner>}
+        {queuedNotes.map((n, i) => <Banner key={i} kind="warn">{n}</Banner>)}
         <section className="block" aria-label="Patient records">
           <div className="block__head"><h3>Start from the patient's records</h3></div>
           <div className="block__body">
@@ -240,7 +248,7 @@ function Intake() {
         <div className="block__head"><h3>{t('intake.observed')}</h3></div>
         <div className="block__body">
           {api && <RecordsPicker api={api} files={recordFiles} setFiles={setRecordFiles} language={language} disabled={busy || !!done.current.encounterId} />}
-          {fresh && !busy && !savedId && <Banner kind="info" title={`${patient.full_name} is registered`}>Enter the main complaint to put them in the queue. You can add symptoms and measurements too. For a routine check-up, write "Routine".</Banner>}
+          {fresh && !busy && !savedId && <Banner kind="info" title={`${patient.full_name} is registered`}>Enter the main complaint, then register and queue them. You can add symptoms and measurements too. For a routine check-up, write "Routine".</Banner>}
           <div className="field"><label htmlFor="cc">{t('intake.complaint')} (required)</label><textarea id="cc" autoFocus required aria-required="true" aria-describedby="cc-hint" className="textarea" lang={language} value={complaint} onChange={e => setComplaint(e.target.value)} maxLength={2000} disabled={busy} /><span id="cc-hint" className="hint">For a routine check-up, write "Routine".</span></div>
           {api && <ComplaintVoice api={api} patientId={patient.id} patientName={patient.full_name} language={language} disabled={busy || !!done.current.encounterId} onText={(text, heard) => { if (heard === 'hi' || heard === 'or') setLanguage(heard); setComplaint(cur => (cur.trim() ? `${cur.trim()} ${text}` : text).slice(0, 2000)); }} />}
           <TextHints text={complaint} language={language} onPickLanguage={setLanguage} />
@@ -279,7 +287,7 @@ function Intake() {
 
           {formErr && <Banner kind="error">{formErr}</Banner>}
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-            <button className="btn btn--primary" type="submit" disabled={busy}>{busy ? 'Saving…' : done.current.encounterId ? 'Continue' : 'Get the priority'}</button>
+            <button className="btn btn--primary" type="submit" disabled={busy}>{busy ? 'Saving…' : done.current.encounterId ? 'Continue' : 'Register and queue'}</button>
             <span className="small muted">Danger signs are asked next, ranked by how much they could change the priority.</span>
           </div>
         </div>

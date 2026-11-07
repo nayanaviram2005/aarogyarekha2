@@ -35,7 +35,7 @@ beforeEach(() => { h.me = me('doctor'); h.api = doctorsApi(); h.queue = { entrie
 
 describe('DoctorQueuePane', () => {
   it('shows my patients and the unassigned ones in separate lists, most urgent first as given', async () => {
-    h.queue.entries = [entry('1', { assignedDoctorId: 'me' }), entry('2', { assignedDoctorId: 'me', queueStatus: 'in_review' }), entry('3'), entry('4', { assignedDoctorId: 'other' }), entry('5', { reviewed: false })];
+    h.queue.entries = [entry('1', { assignedDoctorId: 'me' }), entry('2', { assignedDoctorId: 'me', calledInBy: 'me' }), entry('3'), entry('4', { assignedDoctorId: 'other' }), entry('5', { reviewed: false })];
     view(<DoctorQueuePane />);
     expect(screen.getByText('Sent to you · 2')).toBeInTheDocument(); expect(screen.getByText('Not assigned to a doctor · 1')).toBeInTheDocument();
     expect(screen.getByText('Patient 1')).toBeInTheDocument(); expect(screen.getByText('Patient 3')).toBeInTheDocument(); expect(screen.queryByText('Patient 4')).toBeNull(); expect(screen.queryByText('Patient 5')).toBeNull();
@@ -64,7 +64,7 @@ describe('DoctorQueuePane', () => {
 
 describe('DoctorHomePage', () => {
   it('offers the patient the doctor is seeing first, then the first one sent to them', () => {
-    h.queue.entries = [entry('1', { assignedDoctorId: 'me' }), entry('2', { assignedDoctorId: 'me', queueStatus: 'in_review' })]; view(<DoctorHomePage />);
+    h.queue.entries = [entry('1', { assignedDoctorId: 'me' }), entry('2', { assignedDoctorId: 'me', calledInBy: 'me' })]; view(<DoctorHomePage />);
     expect(screen.getByText('You are seeing')).toBeInTheDocument(); expect(screen.getByRole('heading', { name: 'Patient 2' })).toBeInTheDocument();
   });
   it('offers an unassigned patient when nothing is sent to the doctor, and says so', () => {

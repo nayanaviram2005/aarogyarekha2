@@ -19,6 +19,16 @@ export function suggestDoctor(doctors: DoctorLoad[]): DoctorLoad | null {
   return [...ready].sort((a, b) => loadScore(a) - loadScore(b) || a.open.total - b.open.total || (a.name ?? '').localeCompare(b.name ?? ''))[0]!;
 }
 
+export function suggestionReason(doctors: DoctorLoad[], suggested: DoctorLoad | null): string | null {
+  if (!suggested) return null;
+  const others = doctors.filter(d => d.onDuty && d.userId !== suggested.userId).sort((a, b) => loadScore(a) - loadScore(b) || a.open.total - b.open.total);
+  const name = suggested.name ?? 'This doctor';
+  if (others.length === 0) return `${name} is the only doctor on duty.`;
+  const next = others[0]!;
+  if (loadScore(next) === loadScore(suggested)) return `${name} and ${next.name ?? 'another doctor'} have the same load. ${name} was picked by name order.`;
+  return `${name} has the lightest load (${suggested.open.total === 0 ? 'no one waiting' : loadWords(suggested)}). Next lightest is ${next.name ?? 'another doctor'} (${loadWords(next)}).`;
+}
+
 export function loadWords(d: DoctorLoad): string {
   if (d.open.total === 0) return 'No one waiting';
   const parts = ([['red', d.open.red], ['orange', d.open.orange], ['yellow', d.open.yellow], ['green', d.open.green]] as const).filter(([, n]) => n > 0).map(([k, n]) => `${n} ${k}`);

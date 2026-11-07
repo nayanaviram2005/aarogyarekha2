@@ -22,7 +22,7 @@ describe('UrgencyPlate', () => {
     const { rerender } = render(<UrgencyPlate tier={null} assessed={false} />);
     expect(screen.getByRole('img', { name: 'Urgency: not assessed yet' })).toBeInTheDocument();
     rerender(<UrgencyPlate tier={9} />);
-    expect(screen.getByText('Not assessed')).toBeInTheDocument();
+    expect(screen.getByText('Waiting for triage')).toBeInTheDocument();
   });
 });
 

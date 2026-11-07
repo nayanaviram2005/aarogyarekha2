@@ -6,6 +6,7 @@ import { ageSex, formatWait } from '../lib/format';
 import { doctorFacilityIds } from '../lib/roles';
 import type { QueueEntry } from '../lib/types';
 import { useDoctors } from '../lib/useDoctors';
+import { DoctorLoadBars } from '../components/DoctorLoadBars';
 import { useMe } from './meContext';
 import { useQueue } from './queueContext';
 
@@ -51,7 +52,7 @@ export function DoctorQueuePane({ onOpen }: { onOpen?: () => void }) {
         <span className="queue-row__name"><span>{e.patient.full_name}</span><span className="muted small strong">{ageSex(e.patient, now)}</span></span>
         <span className="queue-row__side">
           <UrgencyPlate tier={e.tier} assessed={e.assessed} />
-          {e.queueStatus === 'in_review' && <span className="chip chip--ok">Seeing</span>}
+          {e.calledInBy && <span className="chip chip--ok">Seeing</span>}
           {claim && <span className="chip">{e.releasedAt ? 'Returned to the list' : 'Not assigned'}</span>}
           {e.waitingLong && <span className="chip" title="Has waited a long time for this priority. A person should look.">Waiting long</span>}
           <span className="queue-row__wait">{formatWait(e.waitingSince, now)}</span>
@@ -89,6 +90,7 @@ export function DoctorQueuePane({ onOpen }: { onOpen?: () => void }) {
           </p>
         )}
       </div>
+      {api && facilityIds[0] && <div className="pane__foot"><DoctorLoadBars api={api} facilityId={facilityIds[0]} selfId={me?.userId ?? null} title="Doctors' workload" /></div>}
     </section>
   );
 }

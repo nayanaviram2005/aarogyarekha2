@@ -27,11 +27,11 @@ const entry = (id: string, over: Partial<QueueEntry> = {}): QueueEntry => ({ enc
 
 describe('red alerts', () => {
   it('alerts for red patients still waiting who are mine or not assigned, in my facilities, signed off or not', () => {
-    const list = redAlerts([entry('1'), entry('2', { assignedDoctorId: 'me' }), entry('3', { assignedDoctorId: 'other' }), entry('4', { urgencyCode: 'orange' }), entry('5', { queueStatus: 'in_review' }), entry('6', { facilityId: 'x' }), entry('7', { reviewed: false })], 'me', ['f1']);
+    const list = redAlerts([entry('1'), entry('2', { assignedDoctorId: 'me' }), entry('3', { assignedDoctorId: 'other' }), entry('4', { urgencyCode: 'orange' }), entry('5', { calledInBy: 'x' }), entry('6', { facilityId: 'x' }), entry('7', { reviewed: false })], 'me', ['f1']);
     expect(list.map(e => e.encounterId)).toEqual(['1', '2', '7']);
   });
   it('stops alerting once the patient is being seen, and when there is no signed-in user, only unassigned ones count', () => {
-    expect(redAlerts([entry('1', { queueStatus: 'in_review' })], 'me', ['f1'])).toEqual([]); expect(redAlerts([entry('1', { assignedDoctorId: 'me' }), entry('2')], undefined, ['f1']).map(e => e.encounterId)).toEqual(['2']);
+    expect(redAlerts([entry('1', { calledInBy: 'x' })], 'me', ['f1'])).toEqual([]); expect(redAlerts([entry('1', { assignedDoctorId: 'me' }), entry('2')], undefined, ['f1']).map(e => e.encounterId)).toEqual(['2']);
   });
   it('words each alert by where the patient is', () => {
     expect(alertLine(entry('1', { reviewed: false }))).toBe('P1: red priority, waiting for a nurse to sign off'); expect(alertLine(entry('1', { assignedDoctorId: 'me' }))).toBe('P1: red priority, sent to you');

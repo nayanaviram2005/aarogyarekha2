@@ -5,7 +5,7 @@ import type { Api, EncounterSummary, VisitOutcome } from '../lib/types';
 export const OUTCOME_TEXT: Record<VisitOutcome, string> = { treated_here: 'Treated here', sent_home: 'Sent home', did_not_wait: 'Did not wait', referred: 'Referred' };
 type Choice = Exclude<VisitOutcome, 'referred'>;
 
-export function VisitPanel({ api, summary, canReview, reviewedCurrent, onChanged, bare = false }: { api: Api; summary: EncounterSummary; canReview: boolean; reviewedCurrent: boolean; onChanged: () => Promise<void> | void; bare?: boolean }) {
+export function VisitPanel({ api, summary, canReview, reviewedCurrent, onChanged, bare = false, requireCallIn = false }: { requireCallIn?: boolean; api: Api; summary: EncounterSummary; canReview: boolean; reviewedCurrent: boolean; onChanged: () => Promise<void> | void; bare?: boolean }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<Choice | ''>('');
@@ -21,7 +21,7 @@ export function VisitPanel({ api, summary, canReview, reviewedCurrent, onChanged
   if (status === 'referred') return <section className="block" aria-label="Visit"><div className="block__body"><Banner kind="info" title="Referred">A referral was sent, so this patient has left the queue.</Banner></div></section>;
   if (!summary.queue || (status !== 'submitted' && status !== 'in_review')) return null;
 
-  const beingSeen = qs === 'in_review';
+  const beingSeen = qs === 'in_review' && (!requireCallIn || !!summary.queue.assigned_to);
   const needsReview = outcome !== '' && outcome !== 'did_not_wait';
   const blocked = needsReview && (!canReview || !reviewedCurrent);
 

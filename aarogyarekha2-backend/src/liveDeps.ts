@@ -22,6 +22,7 @@ import { makeReferralBoard } from './referral/board.js';
 import { makeHistoryStore } from './history/store.js';
 import { makeNotesStore } from './notes/store.js';
 import { envForTask, makeProvider } from './ai/provider.js';
+import { makeOutbreakSource } from './outbreak/source.js';
 import { makeEmbeddingDeps } from './triage/embeddingDeps.js';
 import { makeVision } from './ai/vision.js';
 import { makeSarvamTranslator } from './ai/sarvamTranslate.js';
@@ -428,6 +429,7 @@ export function makeLiveDeps(config: Config, pool: pg.Pool): Deps {
     textTranslator: makeSarvamTranslator(envForTask(config.ai, 'TRANSLATE')),
     loadRuleSet: async (name, version) => (await loadRuleSet(pool, name, version)).ruleSet,
     triageAi: makeProvider(envForTask(config.ai, 'TRIAGE')),
+    outbreakSource: token => makeOutbreakSource(client(token)),
     features: { anchoredQuestion: config.TRIAGE_ANCHORED_QUESTION === 'on' },
     ...(config.TRIAGE_CLASSIFIER === 'embedding' ? makeEmbeddingDeps(config.ai, poolLike) : {}),
     ...(config.TRAINING_EXPORT === 'on' && config.TRAINING_PSEUDONYM_KEY ? { trainingStore: makeDbStore(pool, config.TRAINING_PSEUDONYM_KEY) } : {}),

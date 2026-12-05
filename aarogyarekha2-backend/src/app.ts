@@ -18,6 +18,7 @@ import { registerExtractionRoutes } from './routes/extraction.js';
 import { registerTranslateRoutes } from './routes/translate.js';
 import { registerVoiceRoutes } from './routes/voice.js';
 import { registerFollowupRoutes } from './routes/followups.js';
+import { registerOutbreakRoutes } from './routes/outbreak.js';
 import { registerPatientRoutes } from './routes/patients.js';
 import { registerRecordRoutes } from './routes/records.js';
 import { registerAdminRoutes } from './routes/admin.js';
@@ -153,6 +154,7 @@ export async function buildApp(config: Pick<Config, 'allowedOrigins'> & { triage
   registerFhirToolRoutes(routeCtx, helpers);
   registerHistoryRoutes(routeCtx, helpers);
   registerTrendRoutes(routeCtx, helpers);
+  registerOutbreakRoutes(routeCtx, helpers);
   registerNoteRoutes(routeCtx, helpers);
   registerMemberRoutes(routeCtx, helpers);
   registerPlatformRoutes(routeCtx, helpers);

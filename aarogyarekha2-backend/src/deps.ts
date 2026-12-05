@@ -293,6 +293,7 @@ export interface Deps {
   scheduleReminder?: (a: { scheduleId: string; consentId: string; dueAt: string; channel: 'sms' | 'whatsapp' | 'ivr' | 'in_app' }) => Promise<{ id: string }>;
   loadRuleSet?: (name: string, version: string) => Promise<RuleSet>;
   triageAi?: { name: ProviderName; model: string; generate: Generate };
+  outbreakSource?: (token: string) => import('./outbreak/source.js').OutbreakSource;
   embedder?: import('./ai/embed.js').Embedder;
   vectorStore?: import('./triage/vectorStore.js').VectorStore;
   ontology?: import('./triage/ontologyIndex.js').OntologyIndex;

@@ -1,5 +1,6 @@
 import { assertNoteNonDiagnostic } from '../guard/nonDiagnostic.js';
 import { hashRuleSet, triage } from './engine.js';
+import { registerTopics } from './questionBank.js';
 import type { RuleSet, Tier, TriageDecision, TriageInput } from './types.js';
 
 export interface Queryable { query(sql: string, params?: unknown[]): Promise<{ rows: any[] }> }
@@ -20,6 +21,7 @@ export async function loadRuleSet(db: Queryable, name: string, version: string):
   const ruleSet: RuleSet = { ...def, name, version, status: 'approved' };
   if (!def.integrityHash || def.integrityHash !== hashRuleSet(ruleSet))
     throw new RuleSetUnavailable('integrity', `${name}@${version} stored rules do not match their recorded hash`);
+  registerTopics(ruleSet.floors);
   return { id: row.id, ruleSet };
 }
 

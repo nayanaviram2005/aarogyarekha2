@@ -1,15 +1,12 @@
 import pg from 'pg';
-import { RULESET_DRAFT } from '../src/triage/ruleset.draft.js';
-import { RULESET_PROPOSED } from '../src/triage/ruleset.proposed.js';
-import { RULESET_EXPANDED } from '../src/triage/ruleset.expanded.js';
+import { citationFor } from '../src/triage/citation.js';
 import { hashRuleSet } from '../src/triage/engine.js';
+import { BUILT_IN_RULE_SETS, findBuiltInRuleSet, ruleSetKeyFromArgs } from '../src/triage/rulesets.js';
 
-export const DEMO_CITATION =
-  'HACKATHON DEMO ONLY. Rules transcribed from memory of WHO ETAT, WHO/UNICEF IMNCI (India adaptation), India NHM maternal ' +
-  'danger signs and RCP NEWS2 (2017). NOT verified against the primary documents. NOT clinically validated. ' +
-  'Synthetic data only. Not for use with real patients.';
-
-const RS = process.argv.includes('--expanded') ? RULESET_EXPANDED : process.argv.includes('--proposed') ? RULESET_PROPOSED : RULESET_DRAFT;
+const key = ruleSetKeyFromArgs(process.argv);
+const RS = findBuiltInRuleSet(key);
+if (!RS) { console.error(`Unknown rule set "${key}". Choose one of: ${BUILT_IN_RULE_SETS.map(b => b.key).join(', ')}.`); process.exit(1); }
+const CITATION = citationFor(RS);
 const confirm = process.argv.includes('--confirm');
 const retire = process.argv.includes('--retire');
 
@@ -30,10 +27,10 @@ try {
       console.log(confirm ? 'Retiring the rule set.' : 'Would set status to retired. Add --confirm to do it.');
       if (confirm) { await c.query(`update public.triage_rule_sets set status = 'retired' where id = $1`, [row.id]); console.log('Done. Assessments will no longer be stored.'); }
     } else {
-      console.log('\nThis will record:\n  status:   approved\n  approved: now (no approving user is recorded)\n  citation: ' + DEMO_CITATION + '\n');
+      console.log('\nThis will record:\n  status:   approved\n  approved: now (no approving user is recorded)\n  citation: ' + CITATION + '\n');
       if (!confirm) console.log('Nothing changed. To record it, run again with --confirm.');
       else {
-        await c.query(`update public.triage_rule_sets set status = 'approved', approved_at = now(), source_citation = $2 where id = $1`, [row.id, DEMO_CITATION]);
+        await c.query(`update public.triage_rule_sets set status = 'approved', approved_at = now(), source_citation = $2 where id = $1`, [row.id, CITATION]);
         console.log('Done. Assessments on synthetic patients will now be stored. The screens will keep saying the rules are not clinically validated.');
       }
     }

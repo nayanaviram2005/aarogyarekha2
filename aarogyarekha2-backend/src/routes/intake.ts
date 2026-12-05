@@ -5,7 +5,7 @@ import type { AuditEvent, Deps, UserWriter } from '../deps.js';
 import { DbError } from '../deps.js';
 import type { EncounterRow } from '../fhir/project.js';
 import { VITALS, MMHG } from '../fhir/codes.js';
-import { RULESET_EXPANDED } from '../triage/ruleset.expanded.js';
+import { KNOWN_SIGNS } from '../triage/rulesets.js';
 import { compareWithRules, secondOpinionWithin } from './aiOpinion.js';
 import { candidateFloors, QUESTION_MAX, selectRelevantSigns } from '../triage/relevance.js';
 import { triage } from '../triage/engine.js';
@@ -33,7 +33,7 @@ export interface RouteCtx {
 
 const uuid = z.string().uuid();
 const SCENARIOS = ['opd_queue', 'occupational', 'campus_fever', 'maternal_followup', 'chronic_checkin', 'health_camp', 'referral_intake', 'other'] as const;
-const SIGN_CODES = new Set(RULESET_EXPANDED.floors.map(f => f.sign));
+const SIGN_CODES = KNOWN_SIGNS;
 const EDITABLE = new Set(['draft', 'submitted', 'in_review']);
 
 const consentBody = z.object({

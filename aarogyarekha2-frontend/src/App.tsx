@@ -17,6 +17,7 @@ import { AdminPage } from './screens/AdminPage';
 import { MoveRecordsPage } from './screens/MoveRecordsPage';
 import { PlatformPage } from './screens/PlatformPage';
 import { ReferralsPage } from './screens/ReferralsPage';
+import { OutbreakPage } from './screens/OutbreakPage';
 import { BreakGlassPage } from './screens/BreakGlassPage';
 import { NoticeBars } from './components/HackathonBar';
 import { I18nProvider } from './i18n/I18n';
@@ -44,6 +45,7 @@ function Gate() {
         <Route path="platform" element={<PlatformPage />} />
         <Route path="settings" element={<SettingsPage />} />
         <Route path="referrals" element={<ReferralsPage />} />
+        <Route path="outbreak" element={<OutbreakPage />} />
         <Route path="emergency" element={<BreakGlassPage />} />
         <Route path="encounters/:id" element={<EncounterPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />

@@ -47,7 +47,7 @@ export function Shell() {
     <div className="app-shell">
       <header className="topbar">
         <span className="topbar__brand">AarogyaRekha</span>
-        <nav className="topbar__nav" aria-label="Main">{!doctorOnly && <NavLink to="/" end>Queue</NavLink>}{isDoctorUser && <NavLink to="/doctor">My patients</NavLink>}<NavLink to="/scenarios">Scenarios</NavLink>{(isDoctorUser || nurseWithoutDoctor) && <NavLink to="/referrals">Referrals</NavLink>}<NavLink to="/offline">Offline notes</NavLink>{isClinical && <NavLink to="/emergency">Emergency access</NavLink>}{isAdmin && <NavLink to="/admin">Admin</NavLink>}{isAdmin && <NavLink to="/move-records">Move records in</NavLink>}{isPlatform && <NavLink to="/platform">Facilities</NavLink>}</nav>
+        <nav className="topbar__nav" aria-label="Main">{!doctorOnly && <NavLink to="/" end>Queue</NavLink>}{isDoctorUser && <NavLink to="/doctor">My patients</NavLink>}<NavLink to="/scenarios">Scenarios</NavLink>{(isDoctorUser || nurseWithoutDoctor) && <NavLink to="/referrals">Referrals</NavLink>}<NavLink to="/outbreak">Outbreak watch</NavLink><NavLink to="/offline">Offline notes</NavLink>{isClinical && <NavLink to="/emergency">Emergency access</NavLink>}{isAdmin && <NavLink to="/admin">Admin</NavLink>}{isAdmin && <NavLink to="/move-records">Move records in</NavLink>}{isPlatform && <NavLink to="/platform">Facilities</NavLink>}</nav>
         <div className="topbar__ctx">
           {facilityLine && <span title={facilityLine}><strong>{facilityLine}</strong></span>}
         </div>

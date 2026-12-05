@@ -1,8 +1,19 @@
 import { ApiError } from '../lib/api';
+import { OUTBREAK_FIXTURE_NOW, OUTBREAK_SIGNALS, OUTBREAK_TEST_RUN } from './outbreakFixture';
 import type { Api, DoneEntry, MemberView, ReviewerNote, HistoryEntry, BoardReferral, ReferralStatus, Followup, DocumentMeta, ExtractedField, Extraction, AssessResponse, FhirBundle, ReferralMeta, ReferralView, DecisionLogEntry, EncounterSummary, FollowUp, PatientBrief, QueueEntry, Tier, TriageContext, UrgencyCode } from '../lib/types';
 
 const TIER: Record<UrgencyCode, Tier> = { red: 1, orange: 2, yellow: 3, green: 4 };
 const URG: Record<Tier, UrgencyCode> = { 1: 'red', 2: 'orange', 3: 'yellow', 4: 'green' };
+const shiftDates = <T,>(v: T): T => {
+  const by = Date.now() - OUTBREAK_FIXTURE_NOW;
+  const walk = (x: unknown): unknown => {
+    if (typeof x === 'string' && /^\d{4}-\d{2}-\d{2}/.test(x)) return x.length === 10 ? new Date(Date.parse(x + 'T00:00:00Z') + by).toISOString().slice(0, 10) : new Date(Date.parse(x) + by).toISOString();
+    if (Array.isArray(x)) return x.map(walk);
+    if (x && typeof x === 'object') return Object.fromEntries(Object.entries(x).map(([k, y]) => [k, walk(y)]));
+    return x;
+  };
+  return walk(v) as T;
+};
 const ago = (min: number) => new Date(Date.now() - min * 60000).toISOString();
 const years = (y: number) => new Date(Date.now() - y * 365.25 * 24 * 3600 * 1000).toISOString().slice(0, 10);
 
@@ -266,6 +277,8 @@ export function createDemoApi(opts: { rulesApproved: boolean }): Api {
     },
     extraction: async id => wait(extractions.get(id) ?? null),
     verifyField: async (docId, fieldId, b) => { const f = extractions.get(docId)?.fields.find(x => x.id === fieldId); if (!f) throw new ApiError(404, 'No such row in this document.'); if (b.valueNum != null) { f.valueNum = b.valueNum; f.valueText = String(b.valueNum); } if (b.unit !== undefined) f.unit = b.unit; f.verified = true; f.verifiedAt = new Date().toISOString(); return wait({ ok: true }); },
+    outbreakSignals: async () => wait(shiftDates(OUTBREAK_SIGNALS)),
+    outbreakTest: async () => wait(shiftDates(OUTBREAK_TEST_RUN)),
     referralsFor: async id => wait([...referrals.values()].filter(r => r.encounterId === id)),
     createReferral: async (id, b) => {
       const s = encOf(id);

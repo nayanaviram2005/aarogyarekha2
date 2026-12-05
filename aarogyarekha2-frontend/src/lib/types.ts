@@ -284,4 +284,25 @@ export interface Api {
   extractDocument(id: string, language?: OcrLanguage): Promise<Extraction>;
   extraction(id: string): Promise<Extraction | null>;
   verifyField(documentId: string, fieldId: string, body: { valueNum?: number | null; valueText?: string | null; unit?: string | null }): Promise<unknown>;
+  outbreakSignals(days?: number): Promise<OutbreakSignals>;
+  outbreakTest(): Promise<OutbreakTestRun>;
+}
+
+export type OutbreakLevel = 'watch' | 'cluster' | 'possible_outbreak';
+export interface OutbreakAlertView {
+  key: string; syndrome: string; label: string; area: string; level: OutbreakLevel; cases: number; last48h: number; previousWindow: number;
+  firstSeen: string; lastSeen: string; byDay: { date: string; cases: number }[];
+  ages: { under5: number; age5to17: number; age18to59: number; age60plus: number; unknown: number };
+  sexes: { female: number; male: number; other: number; unknown: number };
+  alsoIn: string[]; possibleCauses: string[]; suggestedSteps: string[]; reason: string;
+}
+export interface OutbreakSignals {
+  generatedAt: string; windowDays: number; casesInWindow: number; classified: number; unplaced: number; alerts: OutbreakAlertView[]; truncated?: boolean;
+  thresholds: { watch: number; cluster: number; outbreak: number; fastRise: number };
+}
+export interface OutbreakTestRun {
+  note: string; passed: boolean; result: OutbreakSignals;
+  cases: { id: string; text: string; language: 'en' | 'hi' | 'or'; village: string | null; ageYears: number | null; sex: string | null; hoursAgo: number }[];
+  checks: { syndrome: string; area: string; expected: OutbreakLevel | null; got: OutbreakLevel | null; why: string; ok: boolean }[];
+  extra: { syndrome: string; area: string; got: OutbreakLevel }[];
 }

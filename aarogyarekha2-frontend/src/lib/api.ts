@@ -65,6 +65,8 @@ export function createApi(baseUrl: string, getToken: TokenSource, fetchImpl: typ
     assess: id => call('POST', `/encounters/${enc(id)}/assess`),
     review: (id, body) => call('POST', `/encounters/${enc(id)}/review`, body),
     facilities: async () => (await call<{ facilities: never[] }>('GET', '/facilities')).facilities,
+    outbreakSignals: days => call('GET', '/outbreak/signals' + (days ? '?days=' + days : '')),
+    outbreakTest: () => call('POST', '/outbreak/test'),
     referralsFor: async id => (await call<{ referrals: never[] }>('GET', `/encounters/${enc(id)}/referrals`)).referrals,
     createReferral: (id, body) => call('POST', `/encounters/${enc(id)}/referrals`, body),
     referral: id => call('GET', `/referrals/${enc(id)}`),

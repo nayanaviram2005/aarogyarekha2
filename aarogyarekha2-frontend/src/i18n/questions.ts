@@ -1,3 +1,5 @@
+import { V1_QUESTIONS } from './questionsV1';
+import { V11_QUESTIONS } from './questionsV11';
 import { MORE_QUESTIONS } from './questionsMore';
 
 export type QLang = 'hi' | 'or';
@@ -102,6 +104,8 @@ const Q: Record<string, { hi: string; or: string }> = {
 };
 
 Object.assign(Q, MORE_QUESTIONS);
+Object.assign(Q, V1_QUESTIONS);
+Object.assign(Q, V11_QUESTIONS);
 
 export const questionCodes = () => Object.keys(Q);
 export function questionIn(fieldCode: string, lang: 'en' | QLang): string | null {

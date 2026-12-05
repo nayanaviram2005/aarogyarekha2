@@ -5,12 +5,13 @@ import type { Tier } from '../lib/types';
 interface Props {
   fieldCode: string; question: string; rank: number; potentialTier: Tier | null; disabled?: boolean;
   checks?: string | null;
+  reason?: string | null; rule?: { id: string; tier: Tier; source: string } | null;
   draft?: Draft; onDraft: (d: Draft | null) => void;
-  translated?: string | null; translatedLang?: 'en' | 'hi' | 'or';
+  translated?: string | null; translatedLang?: 'en' | 'hi' | 'or'; translatedMachine?: boolean; tailored?: boolean;
   needsClinician?: boolean; showEffect?: boolean;
 }
 
-export function FollowUpControl({ fieldCode, question, checks, rank, potentialTier, disabled, draft, onDraft, translated, translatedLang, needsClinician, showEffect = true }: Props) {
+export function FollowUpControl({ fieldCode, question, checks, reason, rule, rank, potentialTier, disabled, draft, onDraft, translated, translatedLang, translatedMachine, tailored, needsClinician, showEffect = true }: Props) {
   const yes = draft?.kind === 'bool' ? draft.value : undefined;
   const pick = (v: boolean) => onDraft(yes === v ? null : { kind: 'bool', value: v });
 
@@ -50,7 +51,11 @@ export function FollowUpControl({ fieldCode, question, checks, rank, potentialTi
       <div>
         <p className="q__text" id={`q-${fieldCode}`}>{question}</p>
         {checks && checks.toLowerCase() !== question.toLowerCase() && <p className="tiny muted">Checks: {checks}</p>}
+        {tailored && <p className="tiny muted"><strong>Worded for this patient</strong> from an approved question.</p>}
+        {reason && <p className="tiny muted">Why asked: {reason}</p>}
+        {rule && <p className="tiny muted">Triage rule {rule.id}: a Yes gives {TIER_WORD[rule.tier].toLowerCase()} priority. Source: {rule.source}</p>}
         {translated && <p className="q__text" lang={translatedLang} style={{ fontWeight: 500 }}>{translated}</p>}
+        {translated && translatedMachine && <p className="tiny muted">Machine translation, not verified. Check with the English above.</p>}
         {needsClinician && <p className="tiny muted">A nurse or doctor should check this one.</p>}
         {control}
         {showEffect && isTier(potentialTier) && <p className="q__could">Could change the priority to {TIER_WORD[potentialTier].toLowerCase()}.</p>}

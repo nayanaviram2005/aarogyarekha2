@@ -65,6 +65,16 @@ export function createApi(baseUrl: string, getToken: TokenSource, fetchImpl: typ
     assess: id => call('POST', `/encounters/${enc(id)}/assess`),
     review: (id, body) => call('POST', `/encounters/${enc(id)}/review`, body),
     facilities: async () => (await call<{ facilities: never[] }>('GET', '/facilities')).facilities,
+    translateQuestions: (id, texts, language) => call('POST', `/encounters/${enc(id)}/translate-questions`, { texts, language }),
+    speak: async (text, language) => {
+      const token = await getToken();
+      if (!token) throw new ApiError(401, FALLBACK[401]!);
+      let res: Response;
+      try { res = await fetchImpl(`${baseUrl}/speech`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ text, language }) }); }
+      catch { throw new ApiError(0, FALLBACK[0]!); }
+      if (!res.ok) throw new ApiError(res.status, messageFromBody(res.status, await res.json().catch(() => null)));
+      return res.blob();
+    },
     outbreakSignals: days => call('GET', '/outbreak/signals' + (days ? '?days=' + days : '')),
     outbreakTest: () => call('POST', '/outbreak/test'),
     referralsFor: async id => (await call<{ referrals: never[] }>('GET', `/encounters/${enc(id)}/referrals`)).referrals,

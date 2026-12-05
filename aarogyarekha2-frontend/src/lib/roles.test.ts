@@ -30,6 +30,6 @@ describe('choosing a doctor', () => {
     expect(suggestDoctor([doc('Off', {}, false)])).toBeNull(); expect(suggestDoctor([])).toBeNull();
   });
   it('describes the load in words', () => {
-    expect(loadWords(doc('A'))).toBe('No one waiting'); expect(loadWords(doc('A', { red: 1, green: 2 }))).toBe('3 waiting: 1 red, 2 green');
+    expect(loadWords(doc('A'))).toBe('No one waiting'); expect(loadWords(doc('A', { red: 1, green: 2 }))).toBe('3 waiting: 1 Immediate, 2 Routine');
   });
 });

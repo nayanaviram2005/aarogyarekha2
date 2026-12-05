@@ -17,7 +17,7 @@ describe('loadBarRows', () => {
 describe('DoctorLoadChart', () => {
   it('names each doctor with the load in words, marks you, the suggested one, and off duty', () => {
     render(<DoctorLoadChart doctors={[doc('Rao', { red: 1 }), doc('Sen'), doc('Pal', {}, false)]} selfId="id-Rao" suggestedId="id-Sen" />);
-    expect(screen.getByRole('img', { name: 'Rao: 1 waiting: 1 red' })).toBeInTheDocument(); expect(screen.getByRole('img', { name: 'Sen: No one waiting' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Rao: 1 waiting: 1 Immediate' })).toBeInTheDocument(); expect(screen.getByRole('img', { name: 'Sen: No one waiting' })).toBeInTheDocument();
     expect(screen.getByText('(you)')).toBeInTheDocument(); expect(screen.getByText('Fewest urgent')).toBeInTheDocument(); expect(screen.getByText(/off duty/)).toBeInTheDocument();
   });
   it('says plainly when there are no doctors', () => { render(<DoctorLoadChart doctors={[]} />); expect(screen.getByText(/No doctors are set up/)).toBeInTheDocument(); });
@@ -28,7 +28,7 @@ describe('DoctorLoadBars', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const doctors = vi.fn().mockResolvedValue([doc('Rao', { orange: 2 })]); const api = { doctors } as unknown as Api;
     render(<DoctorLoadBars api={api} facilityId="f1" pollMs={1000} />);
-    await waitFor(() => expect(screen.getByRole('img', { name: 'Rao: 2 waiting: 2 orange' })).toBeInTheDocument()); expect(doctors).toHaveBeenCalledWith('f1');
+    await waitFor(() => expect(screen.getByRole('img', { name: 'Rao: 2 waiting: 2 Very urgent' })).toBeInTheDocument()); expect(doctors).toHaveBeenCalledWith('f1');
     await vi.advanceTimersByTimeAsync(1100); await waitFor(() => expect(doctors.mock.calls.length).toBeGreaterThan(1));
     vi.useRealTimers();
   });
@@ -41,7 +41,7 @@ describe('DoctorLoadBars', () => {
 describe('suggestionReason', () => {
   it('compares the suggested doctor with the next lightest', () => {
     const a = doc('Sen'); const b = doc('Rao', { red: 1 });
-    expect(suggestionReason([a, b], a)).toBe('Sen has the lightest load (no one waiting). Next lightest is Rao (1 waiting: 1 red).');
+    expect(suggestionReason([a, b], a)).toBe('Sen has the lightest load (no one waiting). Next lightest is Rao (1 waiting: 1 Immediate).');
   });
   it('handles a lone doctor, a tie, and nobody', () => {
     const a = doc('Sen'); expect(suggestionReason([a, doc('Off', {}, false)], a)).toBe('Sen is the only doctor on duty.');

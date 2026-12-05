@@ -277,6 +277,8 @@ export function createDemoApi(opts: { rulesApproved: boolean }): Api {
     },
     extraction: async id => wait(extractions.get(id) ?? null),
     verifyField: async (docId, fieldId, b) => { const f = extractions.get(docId)?.fields.find(x => x.id === fieldId); if (!f) throw new ApiError(404, 'No such row in this document.'); if (b.valueNum != null) { f.valueNum = b.valueNum; f.valueText = String(b.valueNum); } if (b.unit !== undefined) f.unit = b.unit; f.verified = true; f.verifiedAt = new Date().toISOString(); return wait({ ok: true }); },
+    translateQuestions: async (_id, texts, language) => wait({ translations: texts.map(t => `${t} (${language === 'hi' ? 'Hindi' : 'Odia'}, demo)`), provider: 'demo', model: 'demo', machineTranslation: true as const }),
+    speak: async () => { throw new ApiError(503, 'Spoken questions are not set up in the demo. The browser voice is used instead.'); },
     outbreakSignals: async () => wait(shiftDates(OUTBREAK_SIGNALS)),
     outbreakTest: async () => wait(shiftDates(OUTBREAK_TEST_RUN)),
     referralsFor: async id => wait([...referrals.values()].filter(r => r.encounterId === id)),

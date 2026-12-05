@@ -31,6 +31,6 @@ export function suggestionReason(doctors: DoctorLoad[], suggested: DoctorLoad | 
 
 export function loadWords(d: DoctorLoad): string {
   if (d.open.total === 0) return 'No one waiting';
-  const parts = ([['red', d.open.red], ['orange', d.open.orange], ['yellow', d.open.yellow], ['green', d.open.green]] as const).filter(([, n]) => n > 0).map(([k, n]) => `${n} ${k}`);
+  const parts = ([['Immediate', d.open.red], ['Very urgent', d.open.orange], ['Urgent', d.open.yellow], ['Routine', d.open.green]] as const).filter(([, n]) => n > 0).map(([word, n]) => `${n} ${word}`);
   return `${d.open.total} waiting: ${parts.join(', ')}`;
 }

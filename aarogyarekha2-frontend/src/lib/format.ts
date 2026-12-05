@@ -18,6 +18,14 @@ export function formatAge(p: Pick<PatientBrief, 'birth_date' | 'age_years_report
 }
 
 const SEX: Record<Sex, string> = { female: 'Female', male: 'Male', other: 'Other', unknown: 'Sex not recorded' };
+export const QUESTION_METHOD: Record<string, string> = {
+  embedding: 'Questions were chosen by matching the complaint to the approved list.',
+  topics: 'Questions were chosen by word matching, the backup method, because the matching model was not available.',
+  ai: 'Questions were chosen from the approved list by the AI helper.',
+  core_only: 'Only the basic safety questions are shown, because nothing in the complaint matched.',
+  all: 'Every open question is shown, because the rules could not be used to narrow them.',
+};
+
 export const formatSex = (s: Sex) => SEX[s] ?? SEX.unknown;
 export const ageSex = (p: PatientBrief, now?: Date) => `${formatAge(p, now)}, ${formatSex(p.sex).toLowerCase()}`;
 

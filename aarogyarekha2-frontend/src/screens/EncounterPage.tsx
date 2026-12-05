@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '../auth/AuthProvider';
 import { useI18n } from '../i18n/I18n';
@@ -43,7 +43,7 @@ import { HandoffPanel } from '../components/HandoffPanel';
 import { useDoctors } from '../lib/useDoctors';
 import { isDoctorAt } from '../lib/roles';
 import { VoiceWalkthrough } from '../components/VoiceWalkthrough';
-import { ageSex, formatTime, isTier, languageLabel, latestVitals, scenarioLabel, TIER_WORD, tierOfUrgency, vitalLabel, vitalUnit } from '../lib/format';
+import { ageSex, formatTime, isTier, languageLabel, latestVitals, QUESTION_METHOD, scenarioLabel, TIER_WORD, tierOfUrgency, vitalLabel, vitalUnit } from '../lib/format';
 import type { EncounterSummary, Tier, UrgencyCode } from '../lib/types';
 import { PhoneEditor } from '../components/PhoneEditor';
 import { PaneFrame } from './PaneFrame';
@@ -52,6 +52,7 @@ import { useQueue } from './queueContext';
 const EDITABLE = new Set(['draft', 'submitted', 'in_review']);
 
 const QUESTION_LIMIT = 12;
+const FIRST_QUESTIONS = 4;
 
 const isYesNoCode = (code: string) => code.startsWith('sign.') || code === 'vital.oxygen' || code === 'context.pregnancy_status';
 
@@ -123,6 +124,7 @@ function Workspace({ summary: s, onChanged }: { summary: EncounterSummary; onCha
   }
 
   const pt = new Map((a?.note.missing ?? []).map(m => [m.code, m.potentialTier]));
+  const missingBy = new Map((a?.note.missing ?? []).map(m => [m.code, m]));
   const checkLabel = new Map((a?.note.missing ?? []).map(m => [m.code, m.label.replace(/^Not yet assessed:\s*/, '')]));
   const audience = audienceOf(me?.memberships.find(m => m.facilityId === s.encounter.facility_id)?.role ?? me?.memberships[0]?.role);
   const [qLang, setQLang] = useState<'en' | 'hi' | 'or'>(lang === 'hi' || lang === 'or' ? lang : 'en');
@@ -133,9 +135,27 @@ function Workspace({ summary: s, onChanged }: { summary: EncounterSummary; onCha
   const setDraft = (code: string, d: Draft | null) => setDrafts(prev => { const next = { ...prev }; if (d) next[code] = d; else delete next[code]; return next; });
   const open = orderForAudience(s.followUps.filter(f => f.status === 'open' && f.field_code && (pt.size === 0 || pt.has(f.field_code)))
     .map((f, i) => ({ f, i, p: pt.get(f.field_code!) ?? null, fieldCode: f.field_code, potentialTier: pt.get(f.field_code!) ?? null })), audience);
-  const shownQ = showAllQ ? open : open.slice(0, QUESTION_LIMIT);
+  const picked = open.some(o => missingBy.get(o.f.field_code!)?.pick != null);
+  const isAnchored = (code: string | null) => !!code && missingBy.get(code)?.anchored === true;
+  const plainQ = open.filter(o => !isAnchored(o.f.field_code));
+  const anchoredQ = open.filter(o => isAnchored(o.f.field_code));
+  const shownPlain = showAllQ ? plainQ : picked ? plainQ.filter(o => (missingBy.get(o.f.field_code!)?.pick ?? 0) < FIRST_QUESTIONS) : plainQ.slice(0, QUESTION_LIMIT);
+  const shownQ = [...shownPlain, ...anchoredQ];
+  const hiddenQ = open.length - shownQ.length;
   const effectTiers = new Set(shownQ.map(o => o.p).filter(isTier));
   const sameEffect = shownQ.length > 1 && effectTiers.size === 1 && shownQ.every(o => isTier(o.p)) ? [...effectTiers][0]! : null;
+  const dynKey = (l: string, t: string) => `${l}|${t}`;
+  const [dyn, setDyn] = useState<Record<string, string>>({});
+  const tried = useRef(new Set<string>());
+  const needDyn = qLang === 'en' ? [] : [...new Set(open.filter(o => (isAnchored(o.f.field_code) || questionIn(o.f.field_code!, qLang) == null) && dyn[dynKey(qLang, o.f.question_text)] === undefined).map(o => o.f.question_text))].slice(0, 8);
+  const needKey = needDyn.join(' | ');
+  useEffect(() => {
+    if (!api || qLang === 'en' || needDyn.length === 0) return;
+    const k = `${qLang}|${needKey}`;
+    if (tried.current.has(k)) return;
+    tried.current.add(k);
+    void api.translateQuestions(s.encounter.id, needDyn, qLang).then(r => setDyn(prev => { const next = { ...prev }; needDyn.forEach((t, i) => { const x = r.translations[i]; if (x) next[dynKey(qLang, t)] = x; }); return next; })).catch(() => {});
+  }, [api, qLang, needKey, s.encounter.id]);
   const done = s.followUps.filter(f => f.status !== 'open');
   const openCodes = new Set(open.map(o => o.f.field_code!));
   const pending = Object.fromEntries(Object.entries(drafts).filter(([code, d]) => openCodes.has(code) && draftReady(code, d)));
@@ -270,17 +290,18 @@ function Workspace({ summary: s, onChanged }: { summary: EncounterSummary; onCha
               <section className="block" aria-label="Information still needed">
                 <div className="block__head"><h3>{t('enc.stillNeeded')}</h3><span className="chip">{open.length}</span><span className="grow" /><label className="small" style={{ display: 'inline-flex', gap: 8, alignItems: 'center' }}>Also show in <select className="select" value={qLang} onChange={ev => setQLang(ev.target.value as 'en' | 'hi' | 'or')} aria-label="Show questions also in">{QUESTION_LANGS.map(l => <option key={l.code} value={l.code}>{l.label}</option>)}</select></label></div>
                 <div className="block__body">
+                  {a.note.questionsFrom && QUESTION_METHOD[a.note.questionsFrom] && <p className="tiny muted" style={{ marginBottom: 8 }}>{QUESTION_METHOD[a.note.questionsFrom]}</p>}
                   {api && editable && open.some(o => isYesNoCode(o.f.field_code!)) && (
                     <div style={{ marginBottom: 8 }}>
                       <VoiceWalkthrough api={api} encounterId={s.encounter.id} patientId={s.patient.id} defaultLanguage={lang ?? 'en'}
-                        questions={open.filter(o => isYesNoCode(o.f.field_code!) && !drafts[o.f.field_code!]).map(o => ({ code: o.f.field_code!, text: l => (l === 'en' ? o.f.question_text : questionIn(o.f.field_code!, l) ?? o.f.question_text) }))}
+                        questions={open.filter(o => isYesNoCode(o.f.field_code!) && !drafts[o.f.field_code!]).map(o => ({ code: o.f.field_code!, text: l => (l === 'en' ? o.f.question_text : isAnchored(o.f.field_code) ? dyn[dynKey(l, o.f.question_text)] ?? o.f.question_text : questionIn(o.f.field_code!, l) ?? dyn[dynKey(l, o.f.question_text)] ?? o.f.question_text) }))}
                         onAnswer={(code, value) => setDraft(code, { kind: 'bool', value })} />
                     </div>
                   )}
                   {sameEffect !== null && <p className="small strong">A Yes to any of these could change the priority to {TIER_WORD[sameEffect].toLowerCase()}.</p>}
                   {open.length === 0 ? <p className="muted small">Nothing outstanding.</p> : (
                     <ol>{shownQ.map((o, n) => api && (
-                      <FollowUpControl key={o.f.field_code} fieldCode={o.f.field_code!} draft={drafts[o.f.field_code!]} onDraft={d => setDraft(o.f.field_code!, d)} question={o.f.question_text} checks={o.f.field_code!.startsWith('sign.') ? checkLabel.get(o.f.field_code!) ?? null : null} translated={questionIn(o.f.field_code!, qLang)} translatedLang={qLang} needsClinician={audience === 'health_worker' && needsClinician(o.f.field_code)}
+                      <FollowUpControl key={o.f.field_code} fieldCode={o.f.field_code!} draft={drafts[o.f.field_code!]} onDraft={d => setDraft(o.f.field_code!, d)} question={o.f.question_text} checks={o.f.field_code!.startsWith('sign.') ? checkLabel.get(o.f.field_code!) ?? null : null} reason={missingBy.get(o.f.field_code!)?.reason ?? null} rule={missingBy.get(o.f.field_code!)?.rule ?? null} translated={isAnchored(o.f.field_code) ? dyn[dynKey(qLang, o.f.question_text)] ?? null : questionIn(o.f.field_code!, qLang) ?? dyn[dynKey(qLang, o.f.question_text)] ?? null} translatedMachine={isAnchored(o.f.field_code) || questionIn(o.f.field_code!, qLang) == null} tailored={isAnchored(o.f.field_code)} translatedLang={qLang} needsClinician={audience === 'health_worker' && needsClinician(o.f.field_code)}
                         rank={n + 1} potentialTier={o.p} showEffect={sameEffect === null} disabled={!editable || submitting || assessing} />
                     ))}</ol>
                   )}
@@ -294,8 +315,8 @@ function Workspace({ summary: s, onChanged }: { summary: EncounterSummary; onCha
                   )}
                   {hasYes && editable && !assessing && <p className="small strong" role="status" style={{ background: 'var(--surface-2, #eef3f8)', padding: '8px 12px', borderLeft: '4px solid var(--urg-orange)' }}>A Yes needs follow-up. After you submit, more questions may appear here.</p>}
                   {submitErr && <p className="small" role="alert" style={{ color: 'var(--urg-red)', fontWeight: 500 }}>{submitErr}</p>}
-                  {open.length > QUESTION_LIMIT && (
-                    <button type="button" className="btn btn--small btn--quiet" onClick={() => setShowAllQ(v => !v)}>{showAllQ ? 'Show fewer questions' : `Show ${open.length - QUESTION_LIMIT} more questions`}</button>
+                  {(hiddenQ > 0 || showAllQ) && (
+                    <button type="button" className="btn btn--small btn--quiet" onClick={() => setShowAllQ(v => !v)}>{showAllQ ? 'Show fewer questions' : `Show ${hiddenQ} more question${hiddenQ === 1 ? '' : 's'}`}</button>
                   )}
                   {done.length > 0 && (
                     <details><summary className="small strong" style={{ cursor: 'pointer' }}>{done.length} answered</summary>

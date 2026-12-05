@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ApiError } from '../lib/api';
 import { canRecord, startRecording, type Recording } from '../lib/recorder';
-import { speak, stopSpeaking } from '../lib/speech';
+import { speakQuestion, stopSpoken } from '../lib/spokenQuestion';
 import type { Api } from '../lib/types';
 import { parseYesNo } from '../lib/yesNo';
 import { ConsentForm } from './ConsentForm';
@@ -34,16 +34,16 @@ export function VoiceWalkthrough({ api, encounterId, patientId, defaultLanguage,
   useEffect(() => {
     if (!q) return;
     let live = true;
-    void speak(q.text(lang), lang).then(r => {
+    void speakQuestion(api, q.text(lang), lang).then(r => {
       if (!live) return;
       setNote(r === 'spoken' ? null : r === 'no_voice' ? `This device has no spoken voice for ${NAME[lang]}. Read the question aloud yourself.` : 'This browser cannot read aloud. Read the question yourself.');
     });
-    return () => { live = false; stopSpeaking(); };
+    return () => { live = false; stopSpoken(); };
   }, [q, lang]);
-  useEffect(() => () => { if (timer.current) clearTimeout(timer.current); rec.current?.cancel(); stopSpeaking(); }, []);
+  useEffect(() => () => { if (timer.current) clearTimeout(timer.current); rec.current?.cancel(); stopSpoken(); }, []);
 
   function begin() { setQueue(questions); setI(0); setAnswered(0); setHeard(null); setError(null); setOpen(true); }
-  function close() { if (timer.current) clearTimeout(timer.current); rec.current?.cancel(); rec.current = null; stopSpeaking(); setPhase('ready'); setNeedConsent(false); setOpen(false); }
+  function close() { if (timer.current) clearTimeout(timer.current); rec.current?.cancel(); rec.current = null; stopSpoken(); setPhase('ready'); setNeedConsent(false); setOpen(false); }
   function move(to: number) { if (timer.current) clearTimeout(timer.current); rec.current?.cancel(); rec.current = null; setPhase('ready'); setHeard(null); setError(null); setNeedConsent(false); setI(to); }
   function apply(value: boolean) { if (!q) return; onAnswer(q.code, value); setAnswered(a => a + 1); move(i + 1); }
 
@@ -94,8 +94,8 @@ export function VoiceWalkthrough({ api, encounterId, patientId, defaultLanguage,
             <p className="strong" lang={lang} aria-live="polite" style={{ fontSize: 'var(--fs-18, 1.15rem)', margin: '4px 0 8px' }}>{q.text(lang)}</p>
             {note && <p className="tiny muted">{note}</p>}
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-              <button type="button" className="btn btn--small" onClick={() => { void speak(q.text(lang), lang); }} disabled={phase !== 'ready'}>Hear again</button>
-              {mic && phase !== 'recording' && <button type="button" className="btn btn--small" onClick={() => void listen()} disabled={phase === 'sending'}>{phase === 'sending' ? 'Understanding…' : 'Answer by voice'}</button>}
+              <button type="button" className="btn btn--small" onClick={() => { void speakQuestion(api, q.text(lang), lang); }} disabled={phase !== 'ready'}>Hear again</button>
+              {mic && phase !== 'recording' && <button type="button" className="btn btn--small btn--quiet" onClick={() => void listen()} disabled={phase === 'sending'}>{phase === 'sending' ? 'Understanding…' : 'Answer by voice'}</button>}
               {phase === 'recording' && <button type="button" className="btn btn--small btn--primary" onClick={() => void stopListening()}>Stop listening</button>}
               <button type="button" className="btn btn--small" onClick={() => apply(true)} disabled={phase !== 'ready'}>Yes</button>
               <button type="button" className="btn btn--small" onClick={() => apply(false)} disabled={phase !== 'ready'}>No</button>
@@ -110,7 +110,7 @@ export function VoiceWalkthrough({ api, encounterId, patientId, defaultLanguage,
                   : <p>Heard “{heard.text}”, taken as <strong>{heard.answer ? 'Yes' : 'No'}</strong>. <button type="button" className="btn btn--small btn--primary" onClick={() => apply(heard.answer as boolean)}>Use {heard.answer ? 'Yes' : 'No'}</button></p>}
               </div>
             )}
-            <p className="tiny muted">The recording is sent to an outside speech service and is not kept. A spoken answer is only a draft until you submit the answers.</p>
+            <p className="tiny muted">Questions are read aloud by an outside voice service when one is set up. Only the question text is sent, never patient details. If you answer by voice, the recording is sent to an outside speech service and is not kept. A spoken answer is only a draft until you submit the answers.</p>
           </>
         )}
         {error && <Banner kind="error" title="Voice answer">{error.message}</Banner>}

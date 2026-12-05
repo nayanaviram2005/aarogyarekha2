@@ -16,7 +16,7 @@ const view = (p: { api?: Api; s?: EncounterSummary; signed?: boolean; directory?
 describe('HandoffPanel', () => {
   it('lists the doctors with their load, suggests the one with the fewest urgent patients, and sends to the choice', async () => {
     const api = apiMock(); const changed = vi.fn(); const user = userEvent.setup(); view({ api, changed });
-    expect(screen.getByText('1 waiting: 1 red')).toBeInTheDocument(); expect(screen.getByText('1 waiting: 1 green')).toBeInTheDocument(); expect(screen.getAllByText('Fewest urgent patients')).toHaveLength(1);
+    expect(screen.getByText('1 waiting: 1 Immediate')).toBeInTheDocument(); expect(screen.getByText('1 waiting: 1 Routine')).toBeInTheDocument(); expect(screen.getAllByText('Fewest urgent patients')).toHaveLength(1);
     expect(screen.getByRole('radio', { name: /Dr Sen/ })).toBeChecked(); expect(screen.getByRole('button', { name: 'Send to Dr Sen' })).toBeEnabled();
     await user.click(screen.getByRole('radio', { name: /Dr Rao/ })); await user.click(screen.getByRole('button', { name: 'Send to Dr Rao' }));
     await waitFor(() => expect(api.handOff).toHaveBeenCalledWith('e1', 'id-Dr Rao')); expect(changed).toHaveBeenCalled();

@@ -53,9 +53,9 @@ export interface TriageContext {
 export interface DecisionLogEntry { layer: string; ruleId: string; tier: Tier; detail: string; source?: string; why?: string }
 export interface AiOpinionView { tier: Tier; reason: string; provider: string; model: string; machineGenerated: true; rulesTier: Tier; relation: 'agrees' | 'raised' | 'lower' }
 export interface AssessmentNote {
-  aiOpinion?: AiOpinionView; aiStatus?: string;
+  aiOpinion?: AiOpinionView; aiStatus?: string; questionsFrom?: string;
   disclaimer?: string; tier: Tier; potentialTier: Tier | null; winning: DecisionLogEntry; log: DecisionLogEntry[];
-  missing: { code: string; label: string; potentialTier: Tier | null }[];
+  missing: { code: string; label: string; potentialTier: Tier | null; reason?: string; pick?: number; anchored?: boolean; rule?: { id: string; tier: Tier; label: string; source: string } }[];
   news2: { applicable: boolean; score: number | null };
   vulnerable: boolean; insufficientData: boolean;
   ruleSet: { name: string; version: string; status: string; hash: string };
@@ -284,6 +284,8 @@ export interface Api {
   extractDocument(id: string, language?: OcrLanguage): Promise<Extraction>;
   extraction(id: string): Promise<Extraction | null>;
   verifyField(documentId: string, fieldId: string, body: { valueNum?: number | null; valueText?: string | null; unit?: string | null }): Promise<unknown>;
+  speak(text: string, language: 'en' | 'hi' | 'or'): Promise<Blob>;
+  translateQuestions(encounterId: string, texts: string[], language: 'hi' | 'or'): Promise<{ translations: (string | null)[]; provider: string; model: string; machineTranslation: true }>;
   outbreakSignals(days?: number): Promise<OutbreakSignals>;
   outbreakTest(): Promise<OutbreakTestRun>;
 }

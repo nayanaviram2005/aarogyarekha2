@@ -5,7 +5,7 @@ import { ApiError } from '../lib/api';
 import type { Api } from '../lib/types';
 
 const h = vi.hoisted(() => ({ speak: vi.fn(), stop: vi.fn(), start: vi.fn(), canRecord: vi.fn() }));
-vi.mock('../lib/speech', () => ({ speak: h.speak, stopSpeaking: h.stop }));
+vi.mock('../lib/spokenQuestion', () => ({ speakQuestion: h.speak, stopSpoken: h.stop }));
 vi.mock('../lib/recorder', () => ({ canRecord: h.canRecord, startRecording: h.start }));
 vi.mock('../screens/meContext', () => ({ useMe: () => ({ displayName: 'Nurse A' }) }));
 import { VoiceWalkthrough, type WalkQuestion } from './VoiceWalkthrough';
@@ -29,7 +29,7 @@ describe('voice walkthrough', () => {
   it('offers the button, then reads the first question aloud and shows it', async () => {
     setup(); await userEvent.click(screen.getByRole('button', { name: 'Ask by voice' }));
     expect(screen.getByText('Is the airway blocked?')).toBeInTheDocument(); expect(screen.getByText('Question 1 of 2')).toBeInTheDocument();
-    await waitFor(() => expect(h.speak).toHaveBeenCalledWith('Is the airway blocked?', 'en'));
+    await waitFor(() => expect(h.speak).toHaveBeenCalledWith(expect.anything(), 'Is the airway blocked?', 'en'));
   });
   it('is disabled when there are no questions to ask', () => {
     render(<VoiceWalkthrough api={mkApi()} encounterId="e1" patientId="p1" defaultLanguage="en" questions={[]} onAnswer={vi.fn()} />);

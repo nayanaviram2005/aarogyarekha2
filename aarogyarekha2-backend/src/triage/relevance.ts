@@ -107,7 +107,7 @@ function rank(input: TriageInput, rs: RuleSet, words: string, exclude: ReadonlyS
   const cues = cueHits(floors, words);
   for (const f of floors) {
     if (exclude.has(f.sign)) continue;
-    const lim = AGE_LIMITS[f.sign];
+    const lim = f.ageLimits ?? AGE_LIMITS[f.sign];
     const age = input.ageYears;
     if (lim && age != null && ((lim.min != null && age < lim.min) || (lim.max != null && age > lim.max))) continue;
     if (EXCLUDED_BY[f.sign]?.some(s => said.has(s))) continue;
@@ -127,7 +127,18 @@ function rank(input: TriageInput, rs: RuleSet, words: string, exclude: ReadonlyS
   return out.sort((a, b) => direct(b) - direct(a) || b.score - a.score || a.tier - b.tier || orderOf(a.sign) - orderOf(b.sign));
 }
 
-export interface RelevanceResult { signs: string[]; source: 'ai' | 'topics' | 'core_only' }
+export interface RelevanceResult { signs: string[]; source: 'ai' | 'topics' | 'core_only'; reasons: Record<string, string> }
+
+const SYSTEM_WORDS: Partial<Record<System, string>> = { fever: 'fever', breathing: 'breathing', heart: 'heart or circulation', neuro: 'the nervous system', pregnancy: 'the pregnancy', child: 'the child' };
+
+function reasonFor(r: Ranked | undefined): string {
+  if (!r) return 'Asked to complete the basic check.';
+  const area = SYSTEM_WORDS[r.system] ?? r.system.replace(/_/g, ' ');
+  if (r.vital) return `A recorded measurement is outside the usual range for ${area}.`;
+  if (r.cue) return 'The complaint mentions this directly.';
+  if (r.said) return `The complaint or patient details point to ${area}.`;
+  return 'Related to what the patient described.';
+}
 
 function offeredSigns(ranked: Ranked[], limit: number = CANDIDATES_FOR_AI): Set<string> {
   const out = new Set<string>();
@@ -150,6 +161,8 @@ export function selectRelevantSigns(input: TriageInput, rs: RuleSet, words: stri
   const limit = Math.max(universal.length, budget ?? (vit.size > 0 ? QUESTION_MAX : QUESTION_TARGET));
 
   const chosen: string[] = [...universal];
+  const reasons: Record<string, string> = {};
+  universal.forEach(s => { reasons[s] = 'Asked of every patient of this age and condition.'; });
   const perSystem = new Map<System, number>();
   const bump = (s: string) => perSystem.set(systemOf(s), (perSystem.get(systemOf(s)) ?? 0) + 1);
   universal.forEach(bump);
@@ -159,10 +172,11 @@ export function selectRelevantSigns(input: TriageInput, rs: RuleSet, words: stri
     const cap = said.has(sys) || vit.has(sys) ? SYSTEM_CAP + (relaxed ? 1 : 0) : 1;
     return (perSystem.get(sys) ?? 0) < cap;
   };
-  const take = (sign: string) => { chosen.push(sign); bump(sign); };
 
   let source: RelevanceResult['source'] = 'core_only';
   const ranked = rank(input, rs, words, new Set(universal));
+  const rankedBy = new Map(ranked.map(r => [r.sign, r]));
+  const take = (sign: string, why?: string) => { chosen.push(sign); bump(sign); reasons[sign] = why ?? reasonFor(rankedBy.get(sign)); };
   const eligible = new Set(ranked.map(r => r.sign));
   const offered = offeredSigns(ranked);
 
@@ -178,7 +192,7 @@ export function selectRelevantSigns(input: TriageInput, rs: RuleSet, words: stri
     for (const s of aiAsk) {
       if (chosen.length >= limit) break;
       if (!open.has(s) || chosen.includes(s) || !offered.has(s) || !roomIn(s)) continue;
-      take(s);
+      take(s, 'Chosen from the approved questions as the most useful next check for this complaint.');
     }
   }
   for (const r of ranked) {
@@ -199,10 +213,10 @@ export function selectRelevantSigns(input: TriageInput, rs: RuleSet, words: stri
   if (chosen.length < 4) {
     for (const s of DEFAULT_FILL) {
       if (chosen.length >= Math.min(4, limit)) break;
-      if (open.has(s) && !chosen.includes(s)) chosen.push(s);
+      if (open.has(s) && !chosen.includes(s)) { chosen.push(s); reasons[s] = 'Asked as a basic safety check when little else applies.'; }
     }
   }
-  return { signs: chosen, source };
+  return { signs: chosen, source, reasons };
 }
 
 export interface QuestionCandidate { floor: FloorRule; must: boolean }

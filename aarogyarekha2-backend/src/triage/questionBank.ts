@@ -381,3 +381,19 @@ export const orderOf = (sign: string): number => ORDER.get(sign) ?? 9999;
 
 export const metaOf = (sign: string): Meta | undefined => META[sign];
 export const systemOf = (sign: string): System => META[sign]?.system ?? 'general';
+
+const TOPIC_SYSTEM: Record<string, System> = {
+  'Abdomen': 'abdomen', 'Bites': 'bites', 'Bleeding': 'bleeding', 'Bones and joints': 'bones', 'Breathing': 'breathing', 'Children and babies': 'child',
+  'Clusters and outbreaks': 'fever', 'Ear, nose, throat and teeth': 'ent', 'Eyes': 'eye', 'Farm, flood, heat and chemical exposure': 'poison', 'Fever': 'fever',
+  'General': 'general', 'Head and nerves': 'neuro', 'Heart and blood pressure': 'heart', 'Injuries': 'injury', 'Long-term conditions': 'metabolic', 'Medicines': 'medicine',
+  'Mental health': 'mental', 'Older people': 'general', 'Pregnancy': 'pregnancy', 'Skin': 'skin', 'Stomach and bowel': 'gut', 'Sugar, blood and weight': 'metabolic',
+  'Tuberculosis and HIV': 'breathing', 'Urine and kidneys': 'urinary', "Women's health": 'gynae',
+};
+
+export function registerTopics(floors: readonly FloorRule[]): void {
+  for (const f of floors) {
+    if (META[f.sign] || !f.topic) continue;
+    const system = TOPIC_SYSTEM[f.topic];
+    if (system) META[f.sign] = { system };
+  }
+}

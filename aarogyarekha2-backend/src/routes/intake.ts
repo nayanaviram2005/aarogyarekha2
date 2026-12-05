@@ -225,7 +225,7 @@ export function registerIntakeRoutes(c: RouteCtx): RouteHelpers {
     const anyYes = Object.values(input.signs).some(v => v === true);
     const stillOpen = rs ? (await w.listOpenInfoCodes(enc.id).catch((): string[] => [])).filter(code => code.startsWith('sign.')).map(code => code.slice(5)) : [];
     const relevance = rs ? selectRelevantSigns(input, rs, wordsText, ai.ask, answered > 0 ? (anyYes ? Math.max(0, QUESTION_MAX - answered) : stillOpen.length) : undefined, stillOpen) : null;
-    if (relevance) input.relevantSigns = relevance.signs;
+    if (relevance) { input.relevantSigns = relevance.signs; input.askReasons = relevance.reasons; }
     if (ai.tier != null) input.externalHints = [{ code: 'ai_second_opinion', tier: ai.tier, source: 'external_secondary' }];
 
     let result;

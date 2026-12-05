@@ -14,6 +14,8 @@ export interface TriageInput {
   onSupplementalOxygen?: boolean | null;
   signs: Record<string, boolean | null | undefined>;
   relevantSigns?: string[] | null;
+  askReasons?: Record<string, string> | null;
+  anchoredSign?: string | null;
   externalHints?: { code: string; tier: Tier; source: 'external_secondary' | 'external_primary' }[];
 }
 
@@ -38,6 +40,8 @@ export interface FloorRule {
   label: string;
   question: string;
   source: string;
+  topic?: string;
+  ageLimits?: { min?: number; max?: number };
 }
 
 export interface ScoreBand { upTo?: number; score: number }
@@ -52,6 +56,7 @@ export interface RuleSet {
   floors: FloorRule[];
   pregnancyHypertension: { sbp: number; dbp: number; tier: Tier; id: string; label: string; source: string };
   paediatricVitals?: PaediatricVitals;
+  layers?: { news2?: boolean; paediatricVitals?: boolean };
   news2: {
     minAgeYears: number;
     applyWhenAgeUnknown?: boolean;
@@ -75,6 +80,14 @@ export interface Signal {
 
 export interface DecisionLogEntry { layer: 'floor' | 'news2' | 'paed_vitals' | 'pregnancy_bp' | 'external' | 'insufficient_data' | 'default'; ruleId: string; tier: Tier; detail: string; source?: string; why?: string }
 
+export interface MissingItem {
+  code: string; label: string; potentialTier: Tier | null;
+  reason?: string;
+  pick?: number;
+  anchored?: boolean;
+  rule?: { id: string; tier: Tier; label: string; source: string };
+}
+
 export interface TriageDecision {
   tier: Tier;
   urgencyCode: 'red' | 'orange' | 'yellow' | 'green';
@@ -83,7 +96,7 @@ export interface TriageDecision {
   log: DecisionLogEntry[];
   signals: Signal[];
   news2: { applicable: boolean; score: number | null; knownParams: string[]; missingParams: string[] };
-  missing: { code: string; label: string; potentialTier: Tier | null }[];
+  missing: MissingItem[];
   vulnerable: boolean;
   insufficientData: boolean;
   engineVersion: string;

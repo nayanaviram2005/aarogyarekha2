@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type {
-  DecisionLogEntry, FloorRule, Population, RuleSet, ScoreBand, Signal, Tier, TriageDecision, TriageInput,
+  DecisionLogEntry, FloorRule, MissingItem, Population, RuleSet, ScoreBand, Signal, Tier, TriageDecision, TriageInput,
 } from './types.js';
 import { TIER_TO_URGENCY } from './types.js';
 
@@ -46,7 +46,7 @@ export function triage(input: TriageInput, rs: RuleSet): TriageDecision {
   const log: DecisionLogEntry[] = [];
   const signals: Signal[] = [];
   const unassessed: { floor: FloorRule }[] = [];
-  const missing: TriageDecision['missing'] = [];
+  const missing: MissingItem[] = [];
   const unknownCtx: string[] = [];
 
   if (input.ageYears == null) unknownCtx.push('age');
@@ -65,7 +65,7 @@ export function triage(input: TriageInput, rs: RuleSet): TriageDecision {
   }
 
   const n = rs.news2;
-  const news2Applicable = (input.ageYears != null ? input.ageYears >= n.minAgeYears : n.applyWhenAgeUnknown === true) && input.pregnant !== true;
+  const news2Applicable = rs.layers?.news2 !== false && (input.ageYears != null ? input.ageYears >= n.minAgeYears : n.applyWhenAgeUnknown === true) && input.pregnant !== true;
   const knownParams: string[] = []; const missingParams: string[] = [];
   let score = 0; let anyRed = false;
   const parts: string[] = [];
@@ -103,7 +103,7 @@ export function triage(input: TriageInput, rs: RuleSet): TriageDecision {
 
   const pv = rs.paediatricVitals;
   const paedMissing: { param: string; tier: Tier }[] = [];
-  if (pv && input.ageYears != null && input.ageYears < n.minAgeYears) {
+  if (pv && rs.layers?.paediatricVitals !== false && input.ageYears != null && input.ageYears < n.minAgeYears) {
     const age = input.ageYears;
     if (!isNum(v.pulse_bpm)) paedMissing.push({ param: 'pulse_bpm', tier: pv.dangerTier });
     if (!isNum(v.resp_rate_pm)) paedMissing.push({ param: 'resp_rate_pm', tier: pv.dangerTier });
@@ -164,7 +164,13 @@ export function triage(input: TriageInput, rs: RuleSet): TriageDecision {
   for (const { floor } of unassessed) {
     if (relevant && !relevant.has(floor.sign)) continue;
     const pt = capped(floor.tier);
-    missing.push({ code: `sign.${floor.sign}`, label: `Not yet assessed: ${floor.label}`, potentialTier: pt });
+    const reason = input.askReasons?.[floor.sign];
+    const pick = input.relevantSigns ? input.relevantSigns.indexOf(floor.sign) : -1;
+    missing.push({
+      code: `sign.${floor.sign}`, label: `Not yet assessed: ${floor.label}`, potentialTier: pt,
+      ...(reason ? { reason } : {}), ...(pick >= 0 ? { pick } : {}), ...(input.anchoredSign === floor.sign ? { anchored: true } : {}),
+      rule: { id: floor.id, tier: floor.tier, label: floor.label, source: floor.source },
+    });
   }
   if (news2Applicable) {
     const base = score; const baseRed = anyRed;

@@ -5,6 +5,7 @@ import type { EncounterRow, PatientRow, VitalRow } from '../src/fhir/project.js'
 import type { PatientFacts, TriageContext } from '../src/intake/input.js';
 import { RuleSetUnavailable, type PersistArgs } from '../src/triage/persist.js';
 import { triage } from '../src/triage/engine.js';
+import { QUESTION_TARGET } from '../src/triage/relevance.js';
 import { RULESET_DRAFT } from '../src/triage/ruleset.draft.js';
 import { RULESET_EXPANDED } from '../src/triage/ruleset.expanded.js';
 import { NonDiagnosticViolation } from '../src/guard/nonDiagnostic.js';
@@ -494,8 +495,8 @@ describe('questions that fit the patient', () => {
     const set = (b: { followUps: { fieldCode: string }[] }) => codes(b).filter(x => x.startsWith('sign.')).sort();
     expect(set(again)).toEqual(set(first));
   });
-  it('once seven questions are answered the list closes: no new questions come back, round after round', async () => {
-    const a = await app(); await go(a); const seven = ['unconscious_or_convulsing_now', 'severe_respiratory_distress', 'sudden_severe_abdominal_or_back_pain', 'pain_right_lower_belly', 'belly_hard_and_very_tender', 'upper_belly_pain_through_to_back', 'painful_hard_lump_in_groin'];
+  it('once every question shown is answered the list closes: no new questions come back, round after round', async () => {
+    const a = await app(); const seven = codes(await go(a)).filter(x => x.startsWith('sign.')).map(x => x.slice(5)); expect(seven.length).toBeGreaterThanOrEqual(QUESTION_TARGET);
     await call(a, 'PUT', `/encounters/${E}/triage-inputs`, { signs: Object.fromEntries(seven.map(x => [x, false])) });
     for (let i = 0; i < 3; i++) { const b = (await call(a, 'POST', `/encounters/${E}/assess`)).json(); expect(codes(b).filter(x => x.startsWith('sign.')), `round ${i}`).toEqual([]); }
   });

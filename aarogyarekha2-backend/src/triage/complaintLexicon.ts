@@ -1,0 +1,77 @@
+import type { System } from './questionBank.js';
+
+export type Kind = 'symptom' | 'region' | 'modifier' | 'detail';
+export type Weights = Partial<Record<System, number>>;
+export interface Concept { id: string; kind: Kind; w: Weights; re: RegExp }
+
+const lat = (src: string) => `\\b(?:${src})\\b`;
+const nat = (src: string) => `(?<![\\p{L}\\p{M}])(?:${src})`;
+const mk = (id: string, kind: Kind, w: Weights, latin: string | null, native: string | null = null): Concept => ({
+  id, kind, w, re: new RegExp([latin ? lat(latin) : '', native ? nat(native) : ''].filter(Boolean).join('|'), 'iu'),
+});
+const R = String.raw;
+
+export const LEXICON: Concept[] = [
+  mk('fever', 'symptom', { fever: 3 }, R`fever(s|ish)?|temperature|bukhar|pyrexia|chills?|rigors?|shiver(s|ing)?|hot to touch|high temp`, R`बुखार|ज्वर|ଜ୍ୱର|ଜ୍ବର|ଜର`),
+  mk('cough', 'symptom', { breathing: 3 }, R`khansi|khasi|cough(s|ing)?|phlegm|sputum|whooping`, R`खांसी|खाँसी|कफ|କାଶ`),
+  mk('breath', 'symptom', { breathing: 3 }, R`sans|saans|saans phoolna|dam phoolna|breath(less|lessness|ing)?|wheez(e|es|ing)|asthma|gasp(ing)?|chok(e|ing)|stridor|sob|short of breath|panting`, R`सा[ंँ]स|दम फूल|दमा|ଶ୍ୱାସ|ଶ୍ବାସ|ନିଶ୍ୱାସ|ହାଁପ`),
+  mk('cold', 'symptom', { breathing: 2, ent: 1.6 }, R`zukam|jukam|sardi|(?<!feet |hands |skin |body |limbs? )cold(?! hands| feet| sweat| to touch| and clammy|,)|flu|common cold|runny nose|blocked nose|stuffy nose|nasal congestion|congested|sneez(e|es|ing)`, R`जुकाम|सर्दी|छींक|ସର୍ଦ୍ଦି`),
+  mk('chest_pain', 'symptom', { heart: 3, breathing: 0.8 }, R`chest (pain|tightness|heaviness|discomfort|pressure)|pain in (the )?chest|heart (pain|attack)|angina|seene`, R`सीने में दर्द|छाती में दर्द|ଛାତିରେ ବ୍ୟଥା|ଛାତି ବ୍ୟଥା`),
+  mk('palpitation', 'symptom', { heart: 3 }, R`palpitat(ion|ions)|racing heart|heart racing|fluttering|dhadkan|irregular heart ?beat`, R`धड़कन|ଧଡ଼କଣ`),
+  mk('bp', 'symptom', { heart: 2.6 }, R`blood pressure|bp|hypertension|high bp|low bp`, R`बीपी|रक्तचाप`),
+  mk('foot_swelling', 'symptom', { heart: 2.6, bones: 0.8 }, R`swollen (feet|foot|ankles?|legs?)|swelling of (both |the )?(feet|foot|ankles?|legs?)|(ankle|foot|leg|pedal) (swelling|oedema|edema)`, R`पैरों में सूजन|ଗୋଡ ଫୁଲା`),
+  mk('headache', 'symptom', { neuro: 3 }, R`sar dard|sardard|sirdard|headaches?|head ?ache|migraine|sir dard|head pain`, R`सिरदर्द|सर दर्द|सिर में दर्द|सिर में तेज दर्द|माइग्रेन|ମୁଣ୍ଡବିନ୍ଧା|ମୁଣ୍ଡ ବିନ୍ଧା|ମୁଣ୍ଡ ବ୍ୟଥା`),
+  mk('dizzy', 'symptom', { neuro: 3 }, R`chakkar aana|chakkar|dizz(y|iness)|giddy|giddiness|vertigo|spinning|light ?headed`, R`चक्कर|ମୁଣ୍ଡ ଘୁରା|ମୁଣ୍ଡ ବୁଲ|ଚକ୍କର`),
+  mk('faint', 'symptom', { neuro: 3 }, R`behoshi|faint(s|ed|ing)?|collaps(e|ed)|passed out|black ?out|unconscious|behosh|unresponsive`, R`बेहोश|बेहोशी|ମୂର୍ଚ୍ଛା|ବେହୋସ`),
+  mk('seizure', 'symptom', { neuro: 3 }, R`daura|mirgi|seizures?|convulsions?|fits?|epilep(sy|tic)`, R`दौरा|मिर्गी|झटके|ଫିଟ୍`),
+  mk('stroke', 'symptom', { neuro: 3 }, R`numb(ness)?|paraly(sis|sed|zed)|slurred speech|face droop(ing)?|facial droop|weakness (of|on) (one side|arm|leg)|stroke|tingling`, R`सुन्न|लकवा|ଅବଶ|ପକ୍ଷାଘାତ`),
+  mk('confusion', 'symptom', { neuro: 2.6, general: 1 }, R`confus(ed|ion)|drows(y|iness)|sleepy|disoriented|not responding|hallucinat(ing|ion)`, R`भ्रम|उनींदा`),
+  mk('weakness', 'symptom', { metabolic: 2, general: 1.6 }, R`kamjori|kamzori|weak(ness)?|tired(ness)?|fatigue|lethargy|lethargic|exhausted`, R`कमजोरी|कमज़ोरी|थकान|ଦୁର୍ବଳ|ଥକା`),
+  mk('abdominal_pain', 'symptom', { abdomen: 3 }, R`pet mein dard|pet me dard|pet dard|pet ke dard|abdominal pain|stomach (pain|ache|cramps?)|belly (pain|ache)|tummy (pain|ache)|cramps?|colic|bloating|bloated|acidity|indigestion|heartburn`, R`पेट (में )?दर्द|पेट दर्द|ପେଟ ବ୍ୟଥା|ପେଟ ବିନ୍ଧା`),
+  mk('abdomen_region', 'region', { abdomen: 2.6 }, R`pet|stomach|abdomen|abdominal|belly|tummy|groin|hernia|appendix`, R`पेट|ପେଟ`),
+  mk('abdomen_other', 'symptom', { abdomen: 3 }, R`constipat(ion|ed)|jaundice|yellow (eyes?|skin)|liver|gall ?bladder|gall ?stones?`, R`कब्ज|पीलिया`),
+  mk('vomit', 'symptom', { gut: 3 }, R`vomit(ing|s|ed)?|nausea|nauseous|throwing up|ulti`, R`उल्टी|उलटी|मतली|ବାନ୍ତି`),
+  mk('diarrhoea', 'symptom', { gut: 3 }, R`patle dast|dast|diarrh?oea|loose (stools?|motions?)|watery stools?|dysentery|dehydrat(ion|ed)|stool`, R`दस्त|पतला पाखाना|ଝାଡ଼ା|ଝାଡା`),
+  mk('urine', 'symptom', { urinary: 3 }, R`peshab|pishab|urin(e|ation|ating)|pee|peeing|passing water|kidney|bladder|loin pain|flank pain|dysuria|burning (while|when|on) (passing|urinat\w*)`, R`पेशाब|पिशाब|मूत्र|ପରିସ୍ରା|ମୂତ୍ର`),
+  mk('gynae', 'symptom', { gynae: 3 }, R`periods?|menstru(al|ation)|vagin(a|al)|pelvic|breast|womb|uterus|menopaus(e|al)|testic(le|les|ular)|genitals?|penis|scrotum|white discharge|vaginal discharge`, R`माहवारी|मासिक|योनि|स्तन|गर्भाशय|ମାସିକ|ଯୋନି|ସ୍ତନ`),
+  mk('pregnancy', 'symptom', { pregnancy: 3 }, R`garbh|garbhvati|garbhwati|pregnan(t|cy)|labou?r pains?|in labou?r|delivery|antenatal|postnatal|postpartum|foet?al|baby (movement|kick)|due date`, R`गर्भवती|गर्भ|प्रसव|डिलीवरी|ଗର୍ଭବତୀ|ଗର୍ଭ|ପ୍ରସବ`),
+  mk('child', 'symptom', { child: 3 }, R`bachcha|bachchi|baccha|bachche|shishu|child|baby|infant|newborn|toddler|not (eating|feeding|drinking|playing)|crying|irritable|breastfe(ed|eding)|fontanel`, R`बच्चा|बच्ची|बच्चे|शिशु|नवजात|ଶିଶୁ|ପିଲା|ନବଜାତ`),
+  mk('injury', 'symptom', { injury: 3 }, R`chot|ghav|gir gaya|gira|gir gayi|kat gaya|kat gayi|injur(y|ed|ies)|accident|crash|collision|fell|falls?|fallen|hit|struck|crush(ed)?|road|bike|sprain(ed)?|fractur(e|ed)|broke(n)?|bruise(s|d)?|cuts?|wound(s|ed)?|gash|laceration|stab(bed)?|shot|lodged|swallowed (a |an |the )?(coin|battery|magnet|object|bead|seed|toy|button)`, R`चोट|गिर|दुर्घटना|हादसा|कट गया|कट|घाव|मोच|फ्रैक्चर|हड्डी टूट|ଆଘାତ|ପଡ଼ି|ଦୁର୍ଘଟଣା|କଟି|ଭାଙ୍ଗି`),
+  mk('bleeding', 'symptom', { bleeding: 3 }, R`khoon|khun|bleed(s|ing)?|blood(?![ -]*shot| *(?:sugar|test|tests|report|group|count|pressure|thinners?))|h(a)?emorrh\w*|nose ?bleeds?|spotting|clots?`, R`खून|रक्त|ख़ून|ରକ୍ତ`),
+  mk('burn', 'symptom', { burns: 3 }, R`jal gaya|jal gayi|jala|jali|burn(s|ed|t)?|scald(s|ed)?|boiling (water|oil)|hot (water|oil|liquid)|flame|acid burn`, R`जल गया|जला|जली|झुलस|ଜଳି|ପୋଡ଼ି`),
+  mk('chronic_wound', 'symptom', { skin: 3, injury: -3, metabolic: 0.5 }, R`(wounds?|sores?|ulcers?|cuts?)\b[^.,;]{0,40}\b(not|never|won't) (healing|heal|getting better)|non[- ]?healing|pressure sores?|bed ?sores?|diabetic foot`, R`घाव नहीं भर|ଘା ଭଲ ହେଉ`),
+  mk('bite', 'symptom', { bites: 3 }, R`saanp|sanp|kaata|kata|kutta|kutte ne|bichhu|bit(e|ten|es)|sting(s)?|stung|snake(s)?|scorpion|dog|monkey|rabies|spider|wasp|bee|hornet`, R`काट|सा[ंँ]प|बिच्छू|कुत्ते|कुत्ता|କାମୁଡ|ସାପ|ବିଛା`),
+  mk('poison', 'symptom', { poison: 3 }, R`poison(ed|ing)?|overdos(e|ed)|pesticide|insecticide|kerosene|bleach|phenyl|ingest(ed)?|toxic|chemical|fumes|gas leak|carbon monoxide|alcohol|drunk|intoxicat(ed|ion)|sleeping pills|rat poison`, R`ज़हर|जहर|कीटनाशक|नशा|ओवरडोज|ବିଷ|ମଦ`),
+  mk('mental', 'symptom', { mental: 3 }, R`suicid(e|al)|want(s|ed)? to die|wish(es)? to die|end (my|his|her) life|self[- ]?harm|anxi(ety|ous)|depress(ed|ion)|sad|panic|stress(ed)?|hopeless|voices|paranoi(a|d)|agitat(ed|ion)|violent|aggressive|not sleeping|insomnia|psychosis`, R`आत्महत्या|घबराहट|तनाव|उदास|ଆତ୍ମହତ୍ୟା|ଚିନ୍ତା`),
+  mk('eye', 'region', { eye: 2.6 }, R`aankh|aankhein|aankhon|ankh|eyes?|vision|sight|blurr(ed|ing|y)|floaters|flashes|eyelids?|squint|double vision|tears|conjunctiv\w*`, R`आ[ंँ]ख|नज़र|दिखाई|ଆଖି|ଦୃଷ୍ଟି`),
+  mk('red_eye', 'symptom', { eye: 3 }, R`red eyes?|pink eyes?|watery eyes?|eye (pain|discharge|infection)`, null),
+  mk('ear', 'region', { ent: 2.6 }, R`kaan|kanon|ears?|hearing|deaf(ness)?`, R`कान|ଶୁଣ|ଶ୍ରବଣ|କାନ`),
+  mk('ear_problem', 'symptom', { ent: 3 }, R`ear ?ache|ear (pain|discharge|infection|ringing)|discharge from (the )?ear|pain in (the )?ear|tinnitus`, R`कान में दर्द|କାନ ବ୍ୟଥା`),
+  mk('nose', 'region', { ent: 2, breathing: 1 }, R`naak|nose|nasal|nostrils?`, R`नाक|ନାକ`),
+  mk('throat', 'region', { ent: 2.2, breathing: 0.8 }, R`gala|gale|throat|tonsils?`, R`गला|गले|ଗଳା`),
+  mk('sore_throat', 'symptom', { ent: 3, breathing: 0.4 }, R`sore throat|throat (pain|infection)|pain in (the )?throat|difficulty swallowing|painful swallowing|hoarse(ness)?|lost (my )?voice`, R`गले में दर्द|ଗଳା ବ୍ୟଥା`),
+  mk('mouth_tooth', 'symptom', { ent: 3 }, R`daant|dant|tooth|teeth|tooth ?ache|dental|gums?|jaw|mouth ulcers?`, R`दांत|दाँत|मसूड़े|ଦାନ୍ତ`),
+  mk('mouth_region', 'region', { ent: 2 }, R`mouth|tongue|lips?`, R`मुंह|मुँह|जीभ|ହୋଠ`),
+  mk('skin', 'symptom', { skin: 3 }, R`daane|daana|phunsi|phodha|phoda|chakatte|ghamauri|daad|fungal|ringworm|rash(es)?|hives|blisters?|boils?|abscess(es)?|pus|skin|ulcers?|cellulitis|peeling|spots?|pimples?|acne|eczema|scabies|warts?|moles?|dandruff|red patch(es)?|patch(es)?|sores|hair loss|eruption`, R`दाने|चकत्ते|चकत्ता|फुंसी|फोड़ा|फोड़े|त्वचा|घमौरी|दाद|छाले|ଫୁଟୁକା|ଫୋଡ଼ା|ଫୋଟକା|ଚର୍ମ|ଦାଗ`),
+  mk('itch', 'symptom', { skin: 3 }, String.raw`itch(y|ing|es)?|khujli|pruritus`, 'खुजली|ଚୁଲକାଣି|ଖାଜୁଆ'),
+  mk('swelling', 'modifier', { skin: 1.2 }, R`swelling|swollen|lump|inflam\w*|puffy`, R`सूजन|ଫୁଲା`),
+  mk('allergy', 'symptom', { allergy: 3 }, R`allerg(y|ic)|anaphyla\w*|swelling (of )?(the )?(lips?|tongue|throat|face)|swollen (lips?|tongue|throat|face)|(lips?|tongue|throat|face|eyelids?)( (are|is|feels?|got))? (swollen|swelling|puffy|puffed up)|itchy throat|reaction to`, R`एलर्जी|ଆଲର୍ଜି`),
+  mk('hives', 'symptom', { skin: 3, allergy: 2 }, R`hives|welts`, R`शीतपित्त`),
+  mk('bone_region', 'region', { bones: 2.6 }, R`pair|taang|haath|ghutna|ghutne|kandha|kamar|peeth|gardan|jodon|jod|legs?|arms?|knees?|ankles?|foot|feet|hands?|fingers?|toes?|shoulders?|hips?|wrists?|elbows?|thighs?|calf|calves|joints?|limbs?|back|neck|spine|muscles?|bones?`, R`पैर|हाथ|घुटन|कंधा|कमर|पीठ|गर्दन|जोड़|हड्डी|मांसपेशी|ଗୋଡ|ହାତ|ଆଣ୍ଠୁ|କାନ୍ଧ|ପିଠି|ବେକ|ଗଣ୍ଠି|ହାଡ`),
+  mk('bone_problem', 'symptom', { bones: 3 }, R`limp(ing)?|cannot walk|unable to walk|back ?ache|joint pains?|arthritis|slipped disc`, null),
+  mk('chest_region', 'region', { heart: 2.6, breathing: 1 }, R`seena|seene|chest|heart`, R`सीना|सीने|छाती|ଛାତି`),
+  mk('head_region', 'region', { neuro: 2.4 }, R`sar|sir|head|skull`, R`सिर|सर|ମୁଣ୍ଡ`),
+  mk('metabolic', 'symptom', { metabolic: 3 }, R`diabet(es|ic)|sugar|insulin|thirst(y)?|weight loss|thyroid|dialysis|kidney failure|an(a)?emi(a|c)|pale|pallor`, R`मधुमेह|शुगर|डायबिटीज|प्यास|ମଧୁମେହ|ଶର୍କରା|ଶୁଗର`),
+  mk('medicine', 'symptom', { medicine: 3 }, R`medicine|tablets?|dose|drugs?|pills?|prescription|warfarin|blood thinners?|aspirin|clopidogrel|chemotherapy|steroids?|side effects?|missed (a )?(dose|medicine)|ran out`, R`दवा|दवाई|गोली|ଔଷଧ|ଦବାଇ`),
+  mk('elderly', 'symptom', { general: 2.6 }, R`elderly|old (man|woman|age)|aged|bedridden|general weakness|unwell|not feeling well`, R`बुज़ुर्ग|बुजुर्ग|ବୃଦ୍ଧ`),
+  mk('pain', 'modifier', {}, R`pain(ful)?|ache|aching|hurts?|tender|burning|dard|problem|trouble|infection|discharge|bleeding|injury`, R`दर्द|दुखता|तकलीफ|जलन|ବ୍ୟଥା|ବିନ୍ଧା|ଯନ୍ତ୍ରଣା|ସମସ୍ୟା`),
+  mk('drooling', 'detail', {}, R`drool(ing)?|saliva`, null),
+  mk('swallow', 'detail', {}, R`swallow(ing)?|food sticking`, null),
+  mk('voice', 'detail', {}, R`voice|hoarse|speech`, null),
+  mk('face', 'detail', {}, R`face|facial|cheek|forehead`, R`चेहरा|चेहरे|ମୁହଁ`),
+  mk('streaks', 'detail', {}, R`streaks?|spreading|red area|red patch(es)?|redness`, null),
+  mk('eyelid', 'detail', {}, R`eyelids?`, null),
+  mk('vision', 'detail', {}, R`vision|sight|double vision|curtain|floaters|halos`, null),
+  mk('urine_block', 'detail', {}, R`unable to pass urine|cannot pass urine|retention`, null),
+  mk('wound', 'detail', {}, R`wounds?|cuts?|gash|stitches|laceration`, R`घाव|ଘା`),
+];

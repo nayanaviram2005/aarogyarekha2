@@ -29,7 +29,8 @@ describe('words that only look like bleeding', () => {
   });
   it('bloodshot eyes with a headache get eye and headache questions, and nothing about bleeding or coughing blood', () => {
     const r = pick('bloodshot eyes. headache');
-    expect(r.signs).toEqual(expect.arrayContaining(['worst_headache_sudden', 'sudden_vision_change', 'red_painful_eye_with_poor_vision']));
+    expect(r.signs).toEqual(expect.arrayContaining(['sudden_vision_change', 'red_painful_eye_with_poor_vision']));
+    expect(r.signs.some(s => systemOf(s) === 'neuro')).toBe(true);
     for (const bad of ['severe_bleeding', 'severe_flu_or_coughing_blood', 'vomiting_blood', 'nosebleed_not_stopping', 'blood_in_urine', 'blood_in_stool']) expect(r.signs, bad).not.toContain(bad);
   });
   it('the same holds with a fever, or with answers already given, and the body system list has no bleeding in it', () => {

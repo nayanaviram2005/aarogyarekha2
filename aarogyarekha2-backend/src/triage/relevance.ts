@@ -1,4 +1,5 @@
-import { AGE_LIMITS, EXCLUDED_BY, FIRST_ASK, metaOf, orderOf, SYSTEM_CUES, systemOf, type System } from './questionBank.js';
+import { AGE_LIMITS, EXCLUDED_BY, FIRST_ASK, metaOf, orderOf, systemOf, type System } from './questionBank.js';
+import { ADJACENT, conceptsOf, readComplaint, specificConcepts } from './complaintReader.js';
 import type { FloorRule, RuleSet, TriageInput } from './types.js';
 
 export const QUESTION_TARGET = 6;
@@ -11,6 +12,7 @@ export const SENSITIVE_SYSTEMS: ReadonlySet<System> = new Set<System>(['mental',
 export const WORDS_REQUIRED: ReadonlySet<string> = new Set([
   'weapon_injury', 'object_stuck_in_body', 'object_stuck_in_eye', 'eye_injury', 'sexual_assault', 'chemical_in_eye', 'part_of_body_cut_off', 'near_drowning',
   'electric_shock_or_lightning', 'smoke_or_fire_exposure', 'major_trauma_or_burns', 'adult_major_trauma_or_burns', 'child_swallowed_battery_or_magnet',
+  'serious_accident_or_big_fall', 'head_injury_with_warning_signs',
 ]);
 
 const DEFAULT_FILL: readonly string[] = ['shock_signs', 'fainting_or_sudden_collapse', 'severe_bleeding', 'chest_pain'];
@@ -53,8 +55,7 @@ export function vitalSystems(input: TriageInput): Set<System> {
 }
 
 export function mentionedSystems(words: string, input: TriageInput): Set<System> {
-  const out = new Set<System>();
-  for (const [s, re] of Object.entries(SYSTEM_CUES) as [System, RegExp][]) if (re.test(words)) out.add(s);
+  const out = new Set<System>(readComplaint(words).said);
   if (input.pregnant === true) out.add('pregnancy');
   if (input.ageYears != null && input.ageYears < 5) out.add('child');
   return out;
@@ -62,26 +63,29 @@ export function mentionedSystems(words: string, input: TriageInput): Set<System>
 
 const tierWeight = (tier: number) => (5 - tier) * 0.25;
 
-function cueHits(floors: FloorRule[], words: string): Set<string> {
-  const bySystem = new Map<System, Map<string, Set<string>>>();
-  const own = new Map<string, string[]>();
+function cueHits(floors: FloorRule[], words: string): Map<string, number> {
+  const hit = new Map<string, number>();
   for (const f of floors) {
     const m = metaOf(f.sign);
     if (!m?.cue) continue;
-    const g = new RegExp('\\b(?:' + m.cue.source + ')', m.cue.flags.includes('g') ? m.cue.flags : m.cue.flags + 'g');
-    const tokens = [...new Set([...words.matchAll(g)].map(x => x[0].toLowerCase()))];
-    if (tokens.length === 0) continue;
-    own.set(f.sign, tokens);
-    const sys = bySystem.get(m.system) ?? new Map<string, Set<string>>();
-    for (const t of tokens) sys.set(t, (sys.get(t) ?? new Set<string>()).add(f.sign));
-    bySystem.set(m.system, sys);
-  }
-  const hit = new Set<string>();
-  for (const [sign, tokens] of own) {
-    const system = systemOf(sign);
-    if (tokens.some(t => !SYSTEM_CUES[system].test(t) || (bySystem.get(system)?.get(t)?.size ?? 0) <= 2)) hit.add(sign);
+    const found = new Set<string>();
+    for (const x of words.matchAll(new RegExp('\\b(?:' + m.cue.source + ')', m.cue.flags.replace('g', '') + 'g'))) found.add(x[0].toLowerCase());
+    if (found.size > 0) hit.set(f.sign, Math.min(2, found.size));
   }
   return hit;
+}
+
+const questionConcepts = new Map<string, string[]>();
+function conceptsOfQuestion(f: FloorRule): string[] {
+  let c = questionConcepts.get(f.sign);
+  if (!c) { c = specificConcepts(conceptsOf(`${f.label} ${f.question}`)); questionConcepts.set(f.sign, c); }
+  return c;
+}
+
+function adjacentTo(said: ReadonlySet<System>, denied: ReadonlySet<System>): Set<System> {
+  const out = new Set<System>();
+  for (const s of said) for (const a of ADJACENT[s] ?? []) if (!said.has(a) && !denied.has(a)) out.add(a);
+  return out;
 }
 
 const firstAskBonus = (system: System, sign: string): number => {
@@ -93,8 +97,11 @@ const firstAskBonus = (system: System, sign: string): number => {
 interface Ranked { sign: string; system: System; score: number; tier: number; said: boolean; cue: boolean; vital: boolean }
 
 function rank(input: TriageInput, rs: RuleSet, words: string, exclude: ReadonlySet<string>): Ranked[] {
+  const reading = readComplaint(words);
   const said = mentionedSystems(words, input);
   const vit = vitalSystems(input);
+  const adj = adjacentTo(reading.said, reading.denied);
+  const heard = new Set(specificConcepts(reading.concepts));
   const out: Ranked[] = [];
   const floors = askableFloors(input, rs);
   const cues = cueHits(floors, words);
@@ -105,14 +112,19 @@ function rank(input: TriageInput, rs: RuleSet, words: string, exclude: ReadonlyS
     if (lim && age != null && ((lim.min != null && age < lim.min) || (lim.max != null && age > lim.max))) continue;
     if (EXCLUDED_BY[f.sign]?.some(s => said.has(s))) continue;
     const system = systemOf(f.sign);
-    const m = metaOf(f.sign);
-    const isSaid = said.has(system); const isVital = vit.has(system); const cue = cues.has(f.sign);
-    if (!isSaid && !isVital) continue;
+    const isSaid = said.has(system); const isVital = vit.has(system); const cueN = cues.get(f.sign) ?? 0; const cue = cueN > 0;
+    const shared = Math.min(1, conceptsOfQuestion(f).filter(c => heard.has(c)).length);
+    const isAdj = !isSaid && !isVital && adj.has(system) && shared > 0;
+    if (!isSaid && !isVital && !isAdj) continue;
     if (SENSITIVE_SYSTEMS.has(system) && !isSaid) continue;
     if (WORDS_REQUIRED.has(f.sign) && !cue) continue;
-    out.push({ sign: f.sign, system, tier: f.tier, said: isSaid, cue, vital: isVital, score: (cue ? 3 : 0) + (isSaid ? 2 + firstAskBonus(system, f.sign) : 0) + (isVital ? 1.5 : 0) + tierWeight(f.tier) });
+    out.push({
+      sign: f.sign, system, tier: f.tier, said: isSaid, cue, vital: isVital,
+      score: (cue ? 1.5 + 1.5 * cueN : 0) + shared * 1.4 + (isSaid ? 2 + firstAskBonus(system, f.sign) : 0) + (isAdj ? 1 + firstAskBonus(system, f.sign) * 0.5 : 0) + (isVital ? 3 : 0) + tierWeight(f.tier),
+    });
   }
-  return out.sort((a, b) => b.score - a.score || a.tier - b.tier || orderOf(a.sign) - orderOf(b.sign));
+  const direct = (r: Ranked) => (r.said || r.vital ? 1 : 0);
+  return out.sort((a, b) => direct(b) - direct(a) || b.score - a.score || a.tier - b.tier || orderOf(a.sign) - orderOf(b.sign));
 }
 
 export interface RelevanceResult { signs: string[]; source: 'ai' | 'topics' | 'core_only' }

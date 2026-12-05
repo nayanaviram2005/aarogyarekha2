@@ -231,6 +231,19 @@ There are two separate ideas, and it helps to keep them apart.
 - **First-run setup** creates the facility and its first administrator. After that, settings changes restart the local server and say so.
 - **Sharing the installer.** Only the installer and its checksum file are shared. The desktop source code is not published.
 
+## 5a. Outbreak watch
+
+Open **Outbreak watch** in the top bar. It groups the last 7, 14, 21 or 30 days of complaints into six illness groups (diarrhoea and vomiting, jaundice, fever with rash, fever with cough or breathlessness, fever with body ache or headache, red or sticky eyes) by village, and flags a group at **Watch** (3 cases), **Cluster** (5) or **Possible outbreak** (8). Each card shows cases per day, age bands, other villages with the same signal, the illnesses it could be and suggested steps. It names no patient and does not diagnose. The levels are working defaults, not checked against real surveillance data, so the district surveillance officer decides what counts as an outbreak. **Test with 50 sample cases** runs the detector on made-up complaints and shows every expected and actual result.
+
+## 5b. Questions: why they are asked, and optional AI help
+
+- Each open question can show **Why asked** and the **triage rule** behind it, with its source.
+- Rule sets 1.0.0 and 1.1.0 are built in, each with Hindi and Odia wording that no native speaker has reviewed.
+- With `TRIAGE_CLASSIFIER=embedding` the questions are chosen by matching the complaint to the approved list; the screen says which method was used.
+- With `TRIAGE_ANCHORED_QUESTION=on` one extra question is worded for this patient but stays tied to an approved rule, and a Hindi or Odia version is machine translated and labelled as such.
+- With `TRIAGE_AI_CHECKS=on`, when no stored question fits well, up to four questions are written by the AI. Each says it was not reviewed by a clinician and counts at the level the AI gave. A yes can raise a priority, never lower it.
+- With `SARVAM_API_KEY` set, **Hear again** reads the question aloud through the server. Only the question text is sent, and text that looks like a phone number, email or name is refused. Without the key the browser voice is used.
+
 ## 6. Smaller additions
 
 - **CSV download** of the administrator's activity figures.
@@ -248,7 +261,10 @@ There are two separate ideas, and it helps to keep them apart.
 | `AI_READER_CONSENT=required` or `skip` | Asks, or does not ask, for the patient's agreement before a photo is read. |
 | `AI_FALLBACK_PROVIDER` and its key and model | A backup for triage and translation only. Speech to text never falls back. `none` turns a fallback off. |
 | `LOCAL_AI_URL`, `AI_TRIAGE_PROVIDER=local` with `AI_TRIAGE_MODEL=qwen2.5:7b`, `AI_VISION_PROVIDER=local` with `AI_VISION_MODEL=qwen2.5vl:7b` | Local models through Ollama on the same computer: no key, nothing leaves it. Use `qwen2.5:7b` for triage and `qwen2.5vl:7b` for reading report photos (only it can see images). A local model falls back to an outside service only when Ollama cannot be reached, and not at all when the fallback is `none`. |
-| `TRIAGE_RULESET_NAME`, `TRIAGE_RULESET_VERSION` | Chooses the rule set (0.3.0 for the new questions). |
+| `TRIAGE_RULESET_NAME`, `TRIAGE_RULESET_VERSION` | Chooses the rule set (0.3.0, 1.0.0 or 1.1.0). |
+| `TRIAGE_CLASSIFIER`, `TRIAGE_ANCHORED_QUESTION`, `TRIAGE_AI_CHECKS`, `TRIAGE_AI_CHECKS_BELOW` | Optional question matching and AI-written questions, all off by default. |
+| `SARVAM_TTS_MODEL`, `SARVAM_TTS_SPEAKER`, `GOOGLE_TRANSLATE_API_KEY` | Optional spoken questions and Google Translate. |
+| `SMS_POLL_RECEIVED` | Reads STOP replies from TextBee by polling. Off by default. |
 
 In the desktop app all of these are set in Settings and no file editing is needed.
 
@@ -353,7 +369,8 @@ D built what the doctor and the administrator see, and kept to one rule: the scr
 - Speech to text with Sarvam has been tried on first real recordings and worked. Translation with Sarvam has been tested with stand-ins only and still needs a try with a real key. Neither has had a long run with real Hindi and Odia speakers.
 - The desktop installer is unsigned and has not been installed on a second computer with the internet off.
 - Local AI models have not been tried with real reports, so Hindi and Odia quality is unknown.
-- The new questions and their Hindi and Odia wording need clinician and native-speaker review.
+- The new questions and their Hindi and Odia wording need clinician and native-speaker review. This includes the 244 questions in rule sets 1.0.0 and 1.1.0, the AI-written questions, and the SNOMED codes on referral documents.
+- The outbreak levels have not been checked against real surveillance data.
 - Conversion of records to and from existing hospital systems and the national ABHA health-record format is planned but not built.
 - Reading photos with Tesseract has not been tried on a real photo.
 - The new intake flow has not been tried end to end against the real server.

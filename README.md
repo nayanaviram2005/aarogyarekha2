@@ -8,9 +8,9 @@ A non-diagnostic triage **note** assistant for Indian health facilities. It orga
 
 | Folder | What it is |
 |---|---|
-| `aarogyarekha2-frontend/` | React 19 + Vite + TypeScript screens (queue, intake, encounter, referrals, admin, offline notes) |
+| `aarogyarekha2-frontend/` | React 19 + Vite + TypeScript screens (queue, intake, encounter, referrals, outbreak watch, admin, offline notes) |
 | `aarogyarekha2-backend/` | Node 22 + TypeScript + Fastify API, triage engine, OCR, AI adapters, workers |
-| `supabase/migrations/` | The database: 15 migrations (tables, row-level security, audit chain, referral rules) |
+| `supabase/migrations/` | The database: 29 migrations (tables, row-level security, audit chain, referral rules, rule vectors, AI-written rules, concepts). The three vector migrations do nothing unless the pgvector extension is available |
 | `scripts/` | Database scripts: migrate, verify, seed |
 | `docs/` | Decisions, threat model, design language, triage algorithm, API, architecture, data flow, demo script, pitch, responsible AI, evaluation, task list |
 
@@ -38,8 +38,22 @@ You need Node 22 or newer and a Supabase project (the India region, for example 
 5. **Register and approve the rules.**
    `npm --prefix aarogyarekha2-backend run ruleset:register`
    `npm --prefix aarogyarekha2-backend run ruleset:approve-demo -- --confirm`
+   Rule sets 1.0.0 and 1.1.0 are also built in: add `-- --ruleset=v11` to either command to register or approve 1.1.0, then set `TRIAGE_RULESET_NAME` and `TRIAGE_RULESET_VERSION` to use it.
    The second command approves the draft rules **for the demo only**. The database refuses any assessment against a rule set that is not approved. Real approval is a clinician's act.
 6. **Start.** `npm --prefix aarogyarekha2-backend run dev` (API on `127.0.0.1:8787`), and `npm --prefix aarogyarekha2-frontend run dev` (screens on `localhost:5173`).
+
+## Optional features, all off or empty by default
+
+| Setting | What it adds |
+|---|---|
+| `TRIAGE_CLASSIFIER=embedding` | Picks questions by matching the complaint to the approved list with a local embedding model (Ollama, `nomic-embed-text`). The word-based selector is the fallback. |
+| `TRIAGE_ANCHORED_QUESTION=on` | One extra question worded by the AI for this patient, always tied to an approved rule. |
+| `TRIAGE_AI_CHECKS=on` | When the stored questions match poorly, up to four yes/no questions written by the AI. Each is marked as not reviewed by a clinician and counts at the level the AI gave. `TRIAGE_AI_CHECKS_BELOW` sets how weak a match must be. |
+| `SARVAM_TTS_MODEL`, `SARVAM_TTS_SPEAKER` | Reads questions aloud through Sarvam when `SARVAM_API_KEY` is set. Without it the browser voice is used. |
+| `GOOGLE_TRANSLATE_API_KEY` | Google Translate for spoken complaints and, with the anchored question on, for the extra question. |
+| `SMS_POLL_RECEIVED=on` | Reads STOP replies from TextBee every minute, for a phone that cannot reach `/sms/inbound`. |
+
+The outbreak watch screen needs no setting. It groups recent complaints into illness groups by village and flags clusters. Its levels are working defaults that no surveillance officer has checked.
 
 ## Checks
 

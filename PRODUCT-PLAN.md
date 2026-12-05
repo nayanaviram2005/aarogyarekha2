@@ -16,6 +16,10 @@ Status marks: `[x]` done, `[~]` built, needs something from you, `[ ]` not done,
 - [x] Voice in the intake complaint box: mic icon, live level meter from the real microphone, spoken-language dropdown with all 23 Sarvam languages plus automatic detection, 29-second limit.
 - [x] English translation of what was said (Sarvam translate, 22 languages), also used to translate saved Hindi and Odia complaints; names and numbers are removed before sending.
 - [x] Reporting with CSV download, referrals with receiving-facility capacity, doctor notes after sign-off.
+- [x] Outbreak watch: complaints grouped into illness groups by village, levels watch, cluster and possible outbreak, age and sex splits, and a 50-case sample test of the detector. The levels are working defaults that no surveillance officer has checked.
+- [x] Question choice that reads the complaint in English, Hindi and Odia (negation, nearby body systems), rule sets 1.0.0 and 1.1.0, per-rule age limits and topics, and a reason and rule shown with each open question.
+- [x] Optional, off by default: embedding-based question matching, one AI-worded question tied to an approved rule, up to four AI-written questions when no rule fits, spoken questions through Sarvam, Google Translate for questions, and a poll for STOP replies from TextBee. Everything the AI writes is marked as not reviewed by a clinician.
+- [x] FHIR: lab results with LOINC codes and SNOMED codes on referral and consultation documents. The SNOMED mapping is not clinician-reviewed and its licence is unconfirmed.
 - [x] Clean-up pass: unused code and one-off check scripts removed, stale AI_MODE setting removed from the desktop app, dependency audit clean.
 
 ## Web only
@@ -26,6 +30,7 @@ Status marks: `[x]` done, `[~]` built, needs something from you, `[ ]` not done,
 - [~] OpenRouter fallback for triage and translate: provider is set, needs OPENROUTER_API_KEY and OPENROUTER_MODEL. Speech never falls back.
 - [~] SMS reminders and status messages: built, real delivery needs your provider account.
 - [~] Security: backups and alerts are Supabase and hosting settings you control.
+- [ ] Hindi and Odia text for the 244 questions in rule sets 1.0.0 and 1.1.0: in the app, but no native speaker has reviewed it.
 - [ ] Import from the desktop app: needs a clinical and data-protection decision first.
 
 ## Desktop only
@@ -57,4 +62,4 @@ Status marks: `[x]` done, `[~]` built, needs something from you, `[ ]` not done,
 
 - Triage rules and questions are not clinically validated. The apps say so on every screen and must stay labelled as a hackathon prototype with synthetic data.
 - Machine transcripts and translations are drafts. The nurse reads and corrects them.
-- Shared question files exist in both apps; they can drift until they share a package.
+- Shared question files exist in both apps; they can drift until they share a package. The web app now carries the same outbreak, question and speech code as the desktop app, except what only makes sense on one computer (local sign-in, backup, clinic network, device pairing).

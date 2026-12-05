@@ -40,8 +40,8 @@
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.5.8",
-    "@medplum/core": "^4.5.2",
-    "@medplum/definitions": "^4.5.2",
+    "@medplum/core": "^5.2.18",
+    "@medplum/definitions": "^5.2.18",
     "@types/fhir": "^0.0.44",
     "@types/mssql": "^12.3.0",
     "@types/node": "^26.6.4",

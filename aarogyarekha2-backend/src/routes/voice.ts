@@ -2,6 +2,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { RouteCtx, RouteHelpers } from './intake.js';
 import { AiError } from '../ai/provider.js';
+import { redact } from '../ai/redact.js';
 import { MAX_AUDIO_BYTES, STT_LANGUAGES, sniffAudio, type SttLanguage } from '../ai/stt.js';
 import { TTS_LANGUAGES, TTS_MAX_CHARS } from '../ai/tts.js';
 import { isConsentActive } from '../intake/consent.js';
@@ -79,6 +80,7 @@ export function registerVoiceRoutes(c: RouteCtx, h: RouteHelpers): void {
     const me = await req.reader!.getMe().catch(() => undefined);
     if (me === undefined) return fail(reply, 502, 'transient', 'Your profile could not be loaded. Try again.');
     if (!me.memberships.some(m => CLINICAL.includes(m.role))) return fail(reply, 403, 'forbidden', 'Only clinical staff at a facility can use spoken questions.');
+    if (Object.keys(redact(body.data.text).counts).length > 0) return fail(reply, 400, 'invalid', 'The text looks like it contains personal details, so it was not sent. The browser voice is used instead.');
     try {
       const s = await tts.speak({ text: body.data.text, language: body.data.language });
       return reply.header('cache-control', 'private, max-age=3600').header('x-speech-provider', s.provider).header('x-speech-model', s.model).type(s.mime).send(s.audio);

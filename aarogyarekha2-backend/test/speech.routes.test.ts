@@ -54,6 +54,12 @@ describe('POST /speech', () => {
       expect((await say(app, b)).statusCode, JSON.stringify(b).slice(0, 40)).toBe(400);
     expect(sp.seen).toHaveLength(0);
   });
+  it('does not send text that looks like personal details to the outside voice', async () => {
+    const sp = fake(); const app = await make(sp);
+    for (const text of ['Call 9876543210 about the fever?', 'Mail ravi@example.com for the result?', 'Is Mr Das still in pain?'])
+      expect((await say(app, { text, language: 'en' })).statusCode, text).toBe(400);
+    expect(sp.seen).toHaveLength(0);
+  });
   it('reports a service failure as a retryable error', async () => {
     const app = await make(fake({ speak: async () => { throw new AiError('network', 'down', 'secret detail'); } }));
     const r = await say(app, { text: 'x', language: 'en' });

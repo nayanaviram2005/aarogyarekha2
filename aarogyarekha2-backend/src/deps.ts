@@ -297,7 +297,10 @@ export interface Deps {
   embedder?: import('./ai/embed.js').Embedder;
   vectorStore?: import('./triage/vectorStore.js').VectorStore;
   ontology?: import('./triage/ontologyIndex.js').OntologyIndex;
-  features?: { anchoredQuestion?: boolean };
+  features?: { anchoredQuestion?: boolean; aiChecks?: boolean; aiChecksBelow?: number };
+  googleTranslator?: import('./ai/googleTranslate.js').GoogleTranslator;
+  speaker?: import('./ai/tts.js').Speaker;
+  aiRules?: import('./triage/aiRuleStore.js').AiRuleStore;
   trainingStore?: TrainingStore;
   vision?: Vision;
   textTranslator?: import('./ai/sarvamTranslate.js').TextTranslator;

@@ -26,6 +26,8 @@ import { makeOutbreakSource } from './outbreak/source.js';
 import { makeEmbeddingDeps } from './triage/embeddingDeps.js';
 import { makeVision } from './ai/vision.js';
 import { makeSarvamTranslator } from './ai/sarvamTranslate.js';
+import { makeGoogleTranslator } from './ai/googleTranslate.js';
+import { makeSpeaker } from './ai/tts.js';
 import { makeTranscriber } from './ai/stt.js';
 import type { FollowupStore, FollowupView } from './deps.js';
 import { makeDbStore } from './training/store.js';
@@ -430,7 +432,9 @@ export function makeLiveDeps(config: Config, pool: pg.Pool): Deps {
     loadRuleSet: async (name, version) => (await loadRuleSet(pool, name, version)).ruleSet,
     triageAi: makeProvider(envForTask(config.ai, 'TRIAGE')),
     outbreakSource: token => makeOutbreakSource(client(token)),
-    features: { anchoredQuestion: config.TRIAGE_ANCHORED_QUESTION === 'on' },
+    features: { anchoredQuestion: config.TRIAGE_ANCHORED_QUESTION === 'on', aiChecks: config.TRIAGE_AI_CHECKS === 'on', aiChecksBelow: config.TRIAGE_AI_CHECKS_BELOW },
+    googleTranslator: makeGoogleTranslator(config.ai),
+    speaker: makeSpeaker(config.ai),
     ...(config.TRIAGE_CLASSIFIER === 'embedding' ? makeEmbeddingDeps(config.ai, poolLike) : {}),
     ...(config.TRAINING_EXPORT === 'on' && config.TRAINING_PSEUDONYM_KEY ? { trainingStore: makeDbStore(pool, config.TRAINING_PSEUDONYM_KEY) } : {}),
     transcriber: makeTranscriber(envForTask(config.ai, 'STT')),

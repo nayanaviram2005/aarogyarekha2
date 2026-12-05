@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { assessEncounter, DISCLAIMER, RuleSetUnavailable, type PoolLike } from '../src/triage/persist.js';
 import { hashRuleSet } from '../src/triage/engine.js';
+import { floorsOf, signOf, type AiCheck } from '../src/ai/draftChecks.js';
 import { RULESET_DRAFT } from '../src/triage/ruleset.draft.js';
 import { NonDiagnosticViolation } from '../src/guard/nonDiagnostic.js';
 import type { RuleSet, TriageInput } from '../src/triage/types.js';
@@ -131,6 +132,27 @@ describe('persisting an assessment', () => {
     const worse = await assessEncounter(pool, args('t-approved', adult({ consciousness: 'voice' }), E2));
     expect(worse.queueUrgency).toBe('orange');
     expect(worse.downgradeSuggested).toBe(false);
+  });
+
+  it('counts a written check at its tier and keeps the check in the note for later rounds', async () => {
+    const E3 = randomUUID();
+    await db.query(`insert into public.encounters (id, patient_id, facility_id, status) values ($1, $2, $3, 'submitted')`, [E3, P, F]);
+    const question = 'Is the knee hot and swollen?';
+    const check: AiCheck = { sign: signOf(question), tier: 2, question, label: 'knee hot and swollen' };
+    const r = await assessEncounter(pool, { ...args('t-approved', adult({ signs: { central_cyanosis: false, [check.sign]: true } }), E3), extraFloors: floorsOf([check]), aiChecks: [check] });
+    expect(r.decision.urgencyCode).toBe('orange');
+    const note = (await rows(`select note from public.triage_assessments where id = $1`, [r.assessmentId]))[0].note;
+    expect(note.aiChecks).toEqual([check]);
+    const plain = await assessEncounter(pool, args('t-approved', adult({ signs: { central_cyanosis: false } }), E3));
+    expect(plain.decision.urgencyCode).toBe('green');
+  });
+
+  it('refuses a written check whose question reads like a diagnosis and writes nothing', async () => {
+    const E4 = randomUUID();
+    await db.query(`insert into public.encounters (id, patient_id, facility_id, status) values ($1, $2, $3, 'submitted')`, [E4, P, F]);
+    const bad: AiCheck = { sign: signOf('Diagnosis: dengue fever'), tier: 2, question: 'Diagnosis: dengue fever', label: 'dengue' };
+    await expect(assessEncounter(pool, { ...args('t-approved', adult(), E4), extraFloors: floorsOf([bad]), aiChecks: [bad] })).rejects.toBeInstanceOf(NonDiagnosticViolation);
+    expect(await count('triage_assessments', E4)).toBe(0);
   });
 
   it('assessments cannot be edited or deleted afterwards', async () => {

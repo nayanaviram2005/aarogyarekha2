@@ -5,12 +5,14 @@ import type { AuditEvent, Deps, UserWriter } from '../deps.js';
 import { DbError } from '../deps.js';
 import type { EncounterRow } from '../fhir/project.js';
 import { VITALS, MMHG } from '../fhir/codes.js';
+import { AI_CHECK_COUNT, AI_CHECK_MIN, AI_SIGN, DEFAULT_WEAK_BELOW, floorsOf, type AiCheck } from '../ai/draftChecks.js';
+import { aiChecksWithin } from './draftChecks.js';
 import { KNOWN_SIGNS } from '../triage/rulesets.js';
 import { compareWithRules, secondOpinionWithin } from './aiOpinion.js';
 import { anchoredQuestionWithin } from './anchoredQuestion.js';
 import type { AnchoredQuestion } from '../ai/anchoredQuestion.js';
 import { candidateFloors, QUESTION_MAX, selectRelevantSigns, type RelevanceResult } from '../triage/relevance.js';
-import { ASK_MORE, SHOWN_FIRST, selectByEmbedding } from '../triage/embedSelector.js';
+import { ASK_MORE, SHOWN_FIRST, queryText, selectByEmbedding } from '../triage/embedSelector.js';
 import { triage } from '../triage/engine.js';
 import { buildTriageInput, type TriageContext } from '../intake/input.js';
 import { buildFollowUps } from '../intake/followups.js';
@@ -73,7 +75,7 @@ const inputsBody = z.object({
   pregnant: z.boolean().nullable().optional(),
   signs: z.record(z.string(), z.boolean()).optional(),
 }).strict().superRefine((b, ctx) => {
-  for (const k of Object.keys(b.signs ?? {})) if (!SIGN_CODES.has(k)) ctx.addIssue({ code: 'custom', message: 'Unknown sign code.', path: ['signs'] });
+  for (const k of Object.keys(b.signs ?? {})) if (!SIGN_CODES.has(k) && !AI_SIGN.test(k)) ctx.addIssue({ code: 'custom', message: 'Unknown sign code.', path: ['signs'] });
 });
 
 export interface RouteHelpers {
@@ -219,8 +221,10 @@ export function registerIntakeRoutes(c: RouteCtx): RouteHelpers {
     if (!facts || !vitals || !tctx) return fail(reply, 502, 'transient', 'The record could not be loaded. Try again.');
 
     const input = buildTriageInput(facts, vitals, tctx);
-    const rs = await deps.loadRuleSet?.(c.triageRuleSet.name, c.triageRuleSet.version).catch(() => null) ?? null;
-    const sum = rs ? await req.reader!.getEncounterSummary(enc.id).catch(() => null) : null;
+    const baseRs = await deps.loadRuleSet?.(c.triageRuleSet.name, c.triageRuleSet.version).catch(() => null) ?? null;
+    const sum = baseRs ? await req.reader!.getEncounterSummary(enc.id).catch(() => null) : null;
+    const priorChecks = ((sum?.assessment?.note as { aiChecks?: AiCheck[] } | undefined)?.aiChecks ?? []).filter(x => AI_SIGN.test(x.sign));
+    const rs = baseRs && priorChecks.length ? { ...baseRs, floors: [...baseRs.floors, ...floorsOf(priorChecks)] } : baseRs;
     const wordsText = [enc.chief_complaint_translated ?? enc.chief_complaint_original ?? '', ...(sum?.symptoms ?? []).map(x => x.text_translated ?? x.text_original)].join('. ');
     const candidates = rs ? candidateFloors(input, rs, wordsText).map(c => ({ code: c.floor.sign, label: c.floor.label, question: c.floor.question, must: c.must })) : [];
     const ai = await secondOpinionWithin(deps.aiOpinionWaitMs, deps, req, enc, input, facts.sex, candidates);
@@ -233,6 +237,31 @@ export function registerIntakeRoutes(c: RouteCtx): RouteHelpers {
         .catch(err => { req.log.warn({ reqId: req.id, err: (err as Error).message }, 'embedding question selector unavailable, using the word-based one'); return null; });
     }
     if (!relevance && rs) relevance = selectRelevantSigns(input, rs, wordsText, ai.ask, answered > 0 ? (anyYes ? Math.max(0, QUESTION_MAX - answered) : stillOpen.length) : undefined, stillOpen);
+    let aiList: AiCheck[] = priorChecks; let aiChecksStatus = priorChecks.length ? 'kept' : 'skipped';
+    if (deps.features?.aiChecks === true && rs && relevance?.source === 'embedding' && priorChecks.length === 0 && answered === 0) {
+      const scores = relevance.signs.slice(0, SHOWN_FIRST).map(x => relevance!.scores?.[x]).filter((v): v is number => typeof v === 'number');
+      const avg = scores.length ? scores.reduce((p, v) => p + v, 0) / scores.length : 1;
+      if (scores.length > 0 && avg < (deps.features.aiChecksBelow ?? DEFAULT_WEAK_BELOW)) {
+        const checkWords = { complaint: enc.chief_complaint_translated ?? enc.chief_complaint_original, symptoms: (sum?.symptoms ?? []).map(x => ({ text: x.text_translated ?? x.text_original, duration: x.duration_value != null && x.duration_unit ? `${x.duration_value} ${x.duration_unit}` : null, severity: x.severity })) };
+        let reused: AiCheck[] = [];
+        if (deps.aiRules && deps.embedder) {
+          try { const qv = (await deps.embedder.embed([queryText(rs, wordsText, input)], 'query'))[0]; if (qv) reused = await deps.aiRules.recall(qv, AI_CHECK_COUNT); } catch { reused = []; }
+        }
+        let fresh: AiCheck[] = [];
+        if (reused.length < AI_CHECK_MIN) {
+          const o = await aiChecksWithin(deps.aiOpinionWaitMs, deps, req, enc, input, facts.sex, checkWords);
+          aiChecksStatus = o.dropped ? `${o.status}:${o.dropped}` : o.status;
+          fresh = o.checks.filter(x => !reused.some(r => r.sign === x.sign));
+        } else aiChecksStatus = 'reused';
+        const combined = [...reused, ...fresh].slice(0, AI_CHECK_COUNT);
+        if (combined.length >= AI_CHECK_MIN) {
+          const word: Record<number, string> = { 1: 'Immediate', 2: 'Very urgent', 3: 'Urgent' };
+          aiList = combined;
+          relevance = { signs: combined.map(x => x.sign), source: 'embedding', reasons: Object.fromEntries(combined.map(x => [x.sign, `Written by AI for this kind of complaint and not reviewed by a clinician. A yes counts as ${word[x.tier]}.`])) };
+          if (fresh.length && deps.aiRules && deps.embedder) await deps.aiRules.remember(fresh, deps.embedder).catch(() => 0);
+        }
+      }
+    }
 
     type StoredAnchor = { sign: string; ruleId: string; question: string };
     const prior = ((sum?.assessment?.note as { anchored?: StoredAnchor } | undefined)?.anchored) ?? null;
@@ -260,7 +289,7 @@ export function registerIntakeRoutes(c: RouteCtx): RouteHelpers {
 
     let result;
     try {
-      result = await deps.assess({ encounterId: enc.id, facilityId: enc.facility_id, ruleSetName: c.triageRuleSet.name, ruleSetVersion: c.triageRuleSet.version, input, aiOpinion: ai.tier != null && ai.reason ? { tier: ai.tier, reason: ai.reason, provider: ai.provider ?? '', model: ai.model ?? '' } : null, aiStatus: ai.status, ...(relevance ? { questionsFrom: relevance.source } : {}), anchored: carriedAnchor });
+      result = await deps.assess({ encounterId: enc.id, facilityId: enc.facility_id, ruleSetName: c.triageRuleSet.name, ruleSetVersion: c.triageRuleSet.version, input, aiOpinion: ai.tier != null && ai.reason ? { tier: ai.tier, reason: ai.reason, provider: ai.provider ?? '', model: ai.model ?? '' } : null, aiStatus: ai.status, ...(relevance ? { questionsFrom: relevance.source } : {}), anchored: carriedAnchor, ...(aiList.length ? { extraFloors: floorsOf(aiList), aiChecks: aiList } : {}) });
     } catch (err) {
       if (err instanceof RuleSetUnavailable) {
         req.log.warn({ reqId: req.id, reason: err.reason }, 'triage rules unavailable');
@@ -298,6 +327,7 @@ export function registerIntakeRoutes(c: RouteCtx): RouteHelpers {
       ruleSet: d.ruleSet,
       aiOpinion: { ...ai, ask: undefined, ...compareWithRules(ai, d.log), machineGenerated: true },
       questionsFrom: relevance?.source ?? 'all',
+      aiChecks: { status: aiChecksStatus, count: aiList.length },
       anchored: anchored ? { sign: anchored.sign, ruleId: anchored.ruleId, tier: anchored.tier, question: anchored.question } : null,
     });
   });

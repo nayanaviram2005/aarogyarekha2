@@ -29,6 +29,8 @@ const schema = z.object({
   TRIAGE_RULESET_NAME: z.string().optional(),
   TRIAGE_RULESET_VERSION: z.string().optional(),
   TRIAGE_ANCHORED_QUESTION: z.preprocess(v => (v === '' ? undefined : v), z.enum(['on', 'off']).default('off')),
+  TRIAGE_AI_CHECKS: z.preprocess(v => (v === '' ? undefined : v), z.enum(['on', 'off']).default('off')),
+  TRIAGE_AI_CHECKS_BELOW: z.preprocess(v => (v === '' ? undefined : v), z.coerce.number().min(0).max(1).default(0.8)),
   TRIAGE_CLASSIFIER: z.preprocess(v => (v === '' ? undefined : v), z.enum(['embedding', 'regex']).default('regex')),
 });
 

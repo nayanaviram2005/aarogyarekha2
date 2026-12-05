@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { RouteCtx, RouteHelpers } from './intake.js';
 import { AiError } from '../ai/provider.js';
 import { MAX_AUDIO_BYTES, STT_LANGUAGES, sniffAudio, type SttLanguage } from '../ai/stt.js';
+import { TTS_LANGUAGES, TTS_MAX_CHARS } from '../ai/tts.js';
 import { isConsentActive } from '../intake/consent.js';
 import { translateTranscript } from '../ai/transcriptTranslate.js';
 
@@ -68,6 +69,25 @@ export function registerVoiceRoutes(c: RouteCtx, h: RouteHelpers): void {
     await h.note(req, { action: 'create', entityType: 'transcription', entityId: t.encounterId ?? t.patientId, patientId: t.patientId, facilityId: t.facilityId, outcome: 'success', details: { bytes: buf.length, provider: stt.name, model: stt.model, atIntake: !t.encounterId, translatedBy: translation ? translation.provider : null } });
     return reply.send({ text, language, provider: stt.name, model: stt.model, machineTranscript: true, translation });
   }
+
+  const SpeakBody = z.object({ text: z.string().min(1).max(TTS_MAX_CHARS), language: z.string() }).strict();
+  app.post('/speech', { preHandler: authenticate, config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async (req, reply) => {
+    const tts = deps.speaker;
+    if (!tts || !tts.supported) return fail(reply, 503, 'not-supported', 'Spoken questions are not set up. The browser voice is used instead.');
+    const body = SpeakBody.safeParse(req.body);
+    if (!body.success || !TTS_LANGUAGES.has(body.data.language)) return fail(reply, 400, 'invalid', 'Send the question text, at most 300 characters, and a language of en, hi or or.');
+    const me = await req.reader!.getMe().catch(() => undefined);
+    if (me === undefined) return fail(reply, 502, 'transient', 'Your profile could not be loaded. Try again.');
+    if (!me.memberships.some(m => CLINICAL.includes(m.role))) return fail(reply, 403, 'forbidden', 'Only clinical staff at a facility can use spoken questions.');
+    try {
+      const s = await tts.speak({ text: body.data.text, language: body.data.language });
+      return reply.header('cache-control', 'private, max-age=3600').header('x-speech-provider', s.provider).header('x-speech-model', s.model).type(s.mime).send(s.audio);
+    } catch (err) {
+      if (err instanceof AiError && err.kind === 'not_configured') return fail(reply, 503, 'not-supported', 'Spoken questions are not set up. The browser voice is used instead.');
+      req.log.error({ reqId: req.id, kind: err instanceof AiError ? err.kind : 'unknown', detail: err instanceof AiError ? err.detail : undefined }, 'speech synthesis failed');
+      return fail(reply, 502, 'transient', 'The question could not be read aloud. The browser voice is used instead.');
+    }
+  });
 
   app.post('/encounters/:id/transcribe', { preHandler: authenticate, config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (req, reply) => {
     const ctx = await h.openEncounter(req, reply, true); if (!ctx) return;

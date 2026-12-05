@@ -1,7 +1,8 @@
 import { assertNoteNonDiagnostic } from '../guard/nonDiagnostic.js';
 import { hashRuleSet, triage } from './engine.js';
 import { registerTopics } from './questionBank.js';
-import type { RuleSet, Tier, TriageDecision, TriageInput } from './types.js';
+import type { AiCheck } from '../ai/draftChecks.js';
+import type { FloorRule, RuleSet, Tier, TriageDecision, TriageInput } from './types.js';
 
 export interface Queryable { query(sql: string, params?: unknown[]): Promise<{ rows: any[] }> }
 export interface PoolLike { connect(): Promise<Queryable & { release(): void }> }
@@ -26,14 +27,16 @@ export async function loadRuleSet(db: Queryable, name: string, version: string):
 }
 
 export interface StoredAiOpinion { tier: Tier; reason: string; provider: string; model: string }
-export interface PersistArgs { encounterId: string; facilityId: string; ruleSetName: string; ruleSetVersion: string; input: TriageInput; aiOpinion?: StoredAiOpinion | null; aiStatus?: string; questionsFrom?: string; anchored?: { sign: string; ruleId: string; question: string } | null }
+export interface PersistArgs { encounterId: string; facilityId: string; ruleSetName: string; ruleSetVersion: string; input: TriageInput; aiOpinion?: StoredAiOpinion | null; aiStatus?: string; questionsFrom?: string; anchored?: { sign: string; ruleId: string; question: string } | null; extraFloors?: FloorRule[]; aiChecks?: AiCheck[] }
 export interface PersistResult { assessmentId: string; version: number; decision: TriageDecision; queueUrgency: string; downgradeSuggested: boolean; ruleSet: RuleSet }
 
 export async function assessEncounter(pool: PoolLike, a: PersistArgs): Promise<PersistResult> {
   const db = await pool.connect();
   try {
     await db.query('begin');
-    const { id: ruleSetId, ruleSet } = await loadRuleSet(db, a.ruleSetName, a.ruleSetVersion);
+    const loaded = await loadRuleSet(db, a.ruleSetName, a.ruleSetVersion);
+    const ruleSetId = loaded.id;
+    const ruleSet: RuleSet = a.extraFloors?.length ? { ...loaded.ruleSet, floors: [...loaded.ruleSet.floors, ...a.extraFloors] } : loaded.ruleSet;
     const decision = triage(a.input, ruleSet);
 
     const derived = {
@@ -51,7 +54,8 @@ export async function assessEncounter(pool: PoolLike, a: PersistArgs): Promise<P
       assertNoteNonDiagnostic(aiOpinion.reason);
     }
     if (a.anchored) assertNoteNonDiagnostic(a.anchored.question);
-    const note = { disclaimer: DISCLAIMER, ...derived, ...(a.questionsFrom ? { questionsFrom: a.questionsFrom } : {}), ...(a.anchored ? { anchored: a.anchored } : {}), ...(aiOpinion ? { aiOpinion } : a.aiStatus ? { aiStatus: a.aiStatus } : {}) };
+    for (const c of a.aiChecks ?? []) assertNoteNonDiagnostic(c.question);
+    const note = { disclaimer: DISCLAIMER, ...derived, ...(a.questionsFrom ? { questionsFrom: a.questionsFrom } : {}), ...(a.anchored ? { anchored: a.anchored } : {}), ...(a.aiChecks?.length ? { aiChecks: a.aiChecks } : {}), ...(aiOpinion ? { aiOpinion } : a.aiStatus ? { aiStatus: a.aiStatus } : {}) };
     for (const s of decision.signals) assertNoteNonDiagnostic(s.display_text);
 
     await db.query('select id from public.encounters where id = $1 for update', [a.encounterId]);

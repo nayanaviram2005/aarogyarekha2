@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import type { Embedder } from '../src/ai/embed.js';
 import { buildApp } from '../src/app.js';
 import { DbError, type AuditEvent, type Deps, type NewConsent, type UserReader, type UserWriter } from '../src/deps.js';
 import type { EncounterRow, PatientRow, VitalRow } from '../src/fhir/project.js';
@@ -414,19 +415,21 @@ describe('AI second opinion on priority', () => {
 describe('questions that fit the patient', () => {
   const PROPA = { ...RULESET_EXPANDED, status: 'approved' as const };
   const consent = { id: 'c-ai', purpose: 'care_triage', granted_at: '2025-01-01T00:00:00Z', revoked_at: null, expires_at: null };
-  let askedCandidates: string; let reply: string; let withConsent: boolean;
+  let askedCandidates: string; let reply: string; let withConsent: boolean; let askedAnchored: string[]; let anchoredReply: (user: string) => string;
   beforeEach(() => {
-    askedCandidates = ''; withConsent = true;
+    askedCandidates = ''; withConsent = true; askedAnchored = []; anchoredReply = () => '{}';
     reply = JSON.stringify({ tier: 4, reason: 'Routine stomach pain with normal measurements.', ask: ['sudden_severe_abdominal_or_back_pain', 'pain_right_lower_belly', 'mental_health_crisis_NOT_A_CODE'], questions: [{ code: 'pain_right_lower_belly', text: 'Is the pain mainly low on the right side, and worse when walking?' }, { code: 'unconscious_or_convulsing_now', text: 'Is the patient unconscious, or having a fit right now?' }, { code: 'severe_respiratory_distress', text: 'This is cyanosis, treat now' }] });
     s.facts = { birth_date: '1990-01-01', age_years_reported: null, sex: 'male', pregnancyOngoing: false };
     s.encounters.set(E, encRow({ chief_complaint_original: 'stomach pain since yesterday' }));
   });
-  const app = (o: { ai?: boolean; rules?: boolean; hang?: boolean; waitMs?: number } = {}) => make({
+  const app = (o: { ai?: boolean; rules?: boolean; hang?: boolean; waitMs?: number; embedder?: Embedder; priorNote?: Record<string, unknown>; anchored?: boolean } = {}) => make({
     ...(o.waitMs !== undefined ? { aiOpinionWaitMs: o.waitMs } : {}),
+    ...(o.anchored ? { features: { anchoredQuestion: true } } : {}),
+    ...(o.embedder ? { embedder: o.embedder } : {}),
     ...(o.rules === false ? {} : { loadRuleSet: async () => PROPA }),
     assess: async args => { s.assessCalls.push(args); const decision = triage(args.input, PROPA); return { assessmentId: 'a1', version: 1, decision, queueUrgency: decision.urgencyCode, downgradeSuggested: false, ruleSet: PROPA }; },
-    userReader: t => ({ ...reader(t), getConsents: async () => (withConsent ? [consent] : []) as never, getEncounterSummary: async () => ({ symptoms: [{ id: 's1', text_original: 'pain in the stomach', text_translated: null, lang: 'en', duration_value: 1, duration_unit: 'days', severity: 5, created_at: '2026-10-06T09:00:00Z' }] }) as never }),
-    translator: { name: o.ai === false ? 'mock' : 'claude', model: 'm', generate: async r => { askedCandidates = r.user; if (o.hang) await new Promise<void>(() => {}); return { text: reply, provider: 'claude', model: 'm' }; } },
+    userReader: t => ({ ...reader(t), getConsents: async () => (withConsent ? [consent] : []) as never, getEncounterSummary: async () => ({ symptoms: [{ id: 's1', text_original: 'pain in the stomach', text_translated: null, lang: 'en', duration_value: 1, duration_unit: 'days', severity: 5, created_at: '2026-10-06T09:00:00Z' }], ...(o.priorNote ? { assessment: { id: 'a0', version: 1, created_at: '2026-10-06T09:00:00Z', urgency_code: 'green', note: o.priorNote, signals: [] } } : {}) }) as never }),
+    translator: { name: o.ai === false ? 'mock' : 'claude', model: 'm', generate: async r => { if (r.system.startsWith('You help a nurse ask one more')) { askedAnchored.push(r.user); if (o.hang) await new Promise<void>(() => {}); return { text: anchoredReply(r.user), provider: 'claude', model: 'm' }; } askedCandidates = r.user; if (o.hang) await new Promise<void>(() => {}); return { text: reply, provider: 'claude', model: 'm' }; } },
   });
   const go = async (a: App) => { await call(a, 'POST', `/encounters/${E}/vitals`, { kind: 'temperature_c', value: 36.8 }); return (await call(a, 'POST', `/encounters/${E}/assess`)).json(); };
   const codes = (b: { followUps: { fieldCode: string }[] }) => b.followUps.map(f => f.fieldCode);
@@ -452,6 +455,79 @@ describe('questions that fit the patient', () => {
   it('without an active consent it falls back to topic matching: stomach questions, no self-harm questions', async () => {
     withConsent = false; const b = await go(await app()); const c = codes(b);
     expect(b.questionsFrom).toBe('topics'); expect(c).toContain('sign.sudden_severe_abdominal_or_back_pain'); expect(c).not.toContain('sign.mental_health_crisis'); expect(c).not.toContain('sign.overdose_poisoning_or_self_harm');
+  });
+  describe('the anchored fifth question', () => {
+    const e: Embedder = { name: 'local', model: 'nomic-embed-text', embed: async texts => texts.map(t => [t.length % 7 + 1, t.charCodeAt(0) % 5 + 1, (t.charCodeAt(t.length - 1) % 3) + 1]) };
+    const firstInPool = (user: string) => { const line = user.split('Approved questions (ID | what it checks | plain wording):\n')[1]!.split('\n')[0]!; const [id, label, question] = line.split(' | '); return { id: id!, label: label!, question: question! }; };
+    const reuse = (extra: Record<string, unknown> = {}) => (user: string) => { const p = firstInPool(user); return JSON.stringify({ id: p.id, question: p.question, ...extra }); };
+
+    it('is switched off unless it is turned on: no model call, no fifth question, and only four questions', async () => {
+      anchoredReply = reuse(); const b = await go(await app({ embedder: e }));
+      expect(askedAnchored).toHaveLength(0); expect(b.anchored).toBeNull(); expect(codes(b).filter(c => c.startsWith('sign.'))).toHaveLength(4);
+    });
+    it('adds exactly one, as the fifth question, with the model wording and the approved rule behind it', async () => {
+      anchoredReply = reuse(); const b = await go(await app({ anchored: true, embedder: e }));
+      expect(askedAnchored).toHaveLength(1); expect(b.anchored).toMatchObject({ ruleId: expect.any(String), tier: expect.any(Number) });
+      const code = `sign.${b.anchored.sign}`; const list = codes(b);
+      expect(list.filter(c => c === code)).toHaveLength(1);
+      expect(s.assessCalls[0]!.input.relevantSigns![4]).toBe(b.anchored.sign); expect(s.assessCalls[0]!.input.anchoredSign).toBe(b.anchored.sign);
+      expect((b.followUps as { fieldCode: string; question: string; wording: string }[]).find(f => f.fieldCode === code)).toMatchObject({ question: b.anchored.question, wording: 'ai' });
+      expect(s.assessCalls[0]!.anchored).toMatchObject({ sign: b.anchored.sign, ruleId: b.anchored.ruleId, question: b.anchored.question });
+    });
+    it('is never a question that was already picked', async () => {
+      anchoredReply = reuse(); const b = await go(await app({ anchored: true, embedder: e }));
+      expect(new Set(codes(b)).size).toBe(codes(b).length);
+      const others = codes(b).filter(x => x !== `sign.${b.anchored.sign}`);
+      expect(others).not.toContain(`sign.${b.anchored.sign}`);
+    });
+    it('does not let the model set a level: a tier in its reply is ignored, and a Yes takes the approved rule tier', async () => {
+      anchoredReply = reuse({ tier: 1 }); const a = await app({ anchored: true, embedder: e }); const b = await go(a);
+      await call(a, 'PUT', `/encounters/${E}/triage-inputs`, { signs: { [b.anchored.sign]: true } });
+      const c = await go(a); expect(c.tier).toBe(Math.min(b.anchored.tier, b.tier));
+    });
+    it('keeps the same question on later assessments and never asks the model for another', async () => {
+      anchoredReply = reuse(); const first = await go(await app({ anchored: true, embedder: e })); askedAnchored.length = 0;
+      const note = { anchored: { sign: first.anchored.sign, ruleId: first.anchored.ruleId, question: first.anchored.question } };
+      const again = await go(await app({ anchored: true, embedder: e, priorNote: note }));
+      expect(askedAnchored).toHaveLength(0); expect(again.anchored?.sign).toBe(first.anchored.sign); expect(s.assessCalls.at(-1)!.anchored?.sign).toBe(first.anchored.sign);
+    });
+    it('does not ask for another once the first was answered, and still carries it on', async () => {
+      anchoredReply = reuse(); const first = await go(await app({ anchored: true, embedder: e })); askedAnchored.length = 0;
+      const a = await app({ anchored: true, embedder: e, priorNote: { anchored: { sign: first.anchored.sign, ruleId: first.anchored.ruleId, question: first.anchored.question } } });
+      await call(a, 'PUT', `/encounters/${E}/triage-inputs`, { signs: { [first.anchored.sign]: false } });
+      const again = await go(a);
+      expect(askedAnchored).toHaveLength(0); expect(again.anchored).toBeNull(); expect(s.assessCalls.at(-1)!.anchored?.sign).toBe(first.anchored.sign);
+    });
+    it.each([
+      ['a reply that is not JSON', () => 'sorry, I cannot'],
+      ['an id that is not in the list', () => JSON.stringify({ id: 'NOPE-1', question: 'Is the patient in pain?' })],
+      ['wording that names a condition', (u: string) => JSON.stringify({ id: firstInPool(u).id, question: 'Could the patient have pneumonia?' })],
+    ])('adds nothing when the model gives %s, and the four questions remain', async (_n, fn) => {
+      anchoredReply = fn as (u: string) => string; const b = await go(await app({ anchored: true, embedder: e }));
+      expect(b.anchored).toBeNull(); expect(codes(b).filter(c => c.startsWith('sign.')).length).toBeGreaterThanOrEqual(4);
+    });
+    it('adds nothing without consent, without a model, with the matching model down, or when the model is too slow', async () => {
+      anchoredReply = reuse();
+      withConsent = false; expect((await go(await app({ anchored: true, embedder: e }))).anchored).toBeNull(); expect(askedAnchored).toHaveLength(0);
+      withConsent = true; expect((await go(await app({ anchored: true, embedder: e, ai: false }))).anchored).toBeNull();
+      const down: Embedder = { name: 'local', model: 'down', embed: async () => { throw new Error('refused'); } };
+      expect((await go(await app({ anchored: true, embedder: down }))).anchored).toBeNull();
+      expect((await go(await app({ anchored: true, embedder: e, hang: true, waitMs: 60 }))).anchored).toBeNull();
+    });
+    it('records the outside call and the outcome in the audit', async () => {
+      anchoredReply = reuse(); const b = await go(await app({ anchored: true, embedder: e }));
+      expect(s.audits.find(x => x.entityType === 'triage_assessment')?.details).toMatchObject({ anchored: b.anchored.ruleId, anchoredStatus: 'ok' });
+    });
+  });
+  it('with the embedding model it picks the questions by matching, and says so', async () => {
+    const e: Embedder = { name: 'local', model: 'fake', embed: async (texts) => texts.map(t => [t.length % 7 + 1, t.charCodeAt(0) % 5 + 1, 1]) };
+    const b = await go(await app({ embedder: e }));
+    expect(b.questionsFrom).toBe('embedding'); expect(s.assessCalls[0]!.questionsFrom).toBe('embedding');
+  });
+  it('when the embedding model is down it falls back to topic matching and still asks questions', async () => {
+    const e: Embedder = { name: 'local', model: 'down', embed: async () => { throw new Error('connection refused'); } };
+    const b = await go(await app({ embedder: e }));
+    expect(b.questionsFrom).not.toBe('embedding'); expect(codes(b).some(x => x.startsWith('sign.'))).toBe(true);
   });
   it('with the mock provider it also uses topics', async () => { expect((await go(await app({ ai: false }))).questionsFrom).toBe('topics'); });
   it('with no way to load the rules it asks everything, as before', async () => {

@@ -7,6 +7,11 @@ export const QUESTION_MAX = 7;
 export const SYSTEM_CAP = 3;
 export const CANDIDATES_FOR_AI = 24;
 
+export function ageAllowed(f: FloorRule, age: number | null): boolean {
+  const lim = f.ageLimits ?? AGE_LIMITS[f.sign];
+  return !(lim && age != null && ((lim.min != null && age < lim.min) || (lim.max != null && age > lim.max)));
+}
+
 export const SENSITIVE_SYSTEMS: ReadonlySet<System> = new Set<System>(['mental', 'poison', 'bites', 'burns']);
 
 export const WORDS_REQUIRED: ReadonlySet<string> = new Set([
@@ -107,9 +112,7 @@ function rank(input: TriageInput, rs: RuleSet, words: string, exclude: ReadonlyS
   const cues = cueHits(floors, words);
   for (const f of floors) {
     if (exclude.has(f.sign)) continue;
-    const lim = f.ageLimits ?? AGE_LIMITS[f.sign];
-    const age = input.ageYears;
-    if (lim && age != null && ((lim.min != null && age < lim.min) || (lim.max != null && age > lim.max))) continue;
+    if (!ageAllowed(f, input.ageYears)) continue;
     if (EXCLUDED_BY[f.sign]?.some(s => said.has(s))) continue;
     const system = systemOf(f.sign);
     const isSaid = said.has(system); const isVital = vit.has(system); const cueN = cues.get(f.sign) ?? 0; const cue = cueN > 0;
@@ -127,7 +130,7 @@ function rank(input: TriageInput, rs: RuleSet, words: string, exclude: ReadonlyS
   return out.sort((a, b) => direct(b) - direct(a) || b.score - a.score || a.tier - b.tier || orderOf(a.sign) - orderOf(b.sign));
 }
 
-export interface RelevanceResult { signs: string[]; source: 'ai' | 'topics' | 'core_only'; reasons: Record<string, string> }
+export interface RelevanceResult { signs: string[]; source: 'ai' | 'topics' | 'core_only' | 'embedding'; reasons: Record<string, string>; pool?: string[]; scores?: Record<string, number> }
 
 const SYSTEM_WORDS: Partial<Record<System, string>> = { fever: 'fever', breathing: 'breathing', heart: 'heart or circulation', neuro: 'the nervous system', pregnancy: 'the pregnancy', child: 'the child' };
 

@@ -28,6 +28,8 @@ const schema = z.object({
   SMS_WEBHOOK_SECRET: z.string().optional(),
   TRIAGE_RULESET_NAME: z.string().optional(),
   TRIAGE_RULESET_VERSION: z.string().optional(),
+  TRIAGE_ANCHORED_QUESTION: z.preprocess(v => (v === '' ? undefined : v), z.enum(['on', 'off']).default('off')),
+  TRIAGE_CLASSIFIER: z.preprocess(v => (v === '' ? undefined : v), z.enum(['embedding', 'regex']).default('regex')),
 });
 
 export type Config = z.infer<typeof schema> & { databaseUrl: string; allowedOrigins: string[]; uploadMaxMb: number; requireMfa: boolean; rateLimitPerMinute: number; accessBudgetPerHour: number; ocrPhotos: 'local' | 'ai' | 'ai_then_local'; aiReaderConsent: 'required' | 'skip'; consentRequired: ConsentPurpose[]; sms: { provider: 'mock' | 'textbee'; baseUrl?: string; apiKey?: string; deviceId?: string; defaultCountry: string; webhookSecret?: string }; triageRuleSet?: { name: string; version: string }; ai: AiEnvValues };

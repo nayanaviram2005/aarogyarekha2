@@ -7,7 +7,10 @@ import type { EncounterRow } from '../fhir/project.js';
 import { VITALS, MMHG } from '../fhir/codes.js';
 import { KNOWN_SIGNS } from '../triage/rulesets.js';
 import { compareWithRules, secondOpinionWithin } from './aiOpinion.js';
-import { candidateFloors, QUESTION_MAX, selectRelevantSigns } from '../triage/relevance.js';
+import { anchoredQuestionWithin } from './anchoredQuestion.js';
+import type { AnchoredQuestion } from '../ai/anchoredQuestion.js';
+import { candidateFloors, QUESTION_MAX, selectRelevantSigns, type RelevanceResult } from '../triage/relevance.js';
+import { ASK_MORE, SHOWN_FIRST, selectByEmbedding } from '../triage/embedSelector.js';
 import { triage } from '../triage/engine.js';
 import { buildTriageInput, type TriageContext } from '../intake/input.js';
 import { buildFollowUps } from '../intake/followups.js';
@@ -224,13 +227,40 @@ export function registerIntakeRoutes(c: RouteCtx): RouteHelpers {
     const answered = Object.values(input.signs).filter(v => typeof v === 'boolean').length;
     const anyYes = Object.values(input.signs).some(v => v === true);
     const stillOpen = rs ? (await w.listOpenInfoCodes(enc.id).catch((): string[] => [])).filter(code => code.startsWith('sign.')).map(code => code.slice(5)) : [];
-    const relevance = rs ? selectRelevantSigns(input, rs, wordsText, ai.ask, answered > 0 ? (anyYes ? Math.max(0, QUESTION_MAX - answered) : stillOpen.length) : undefined, stillOpen) : null;
-    if (relevance) { input.relevantSigns = relevance.signs; input.askReasons = relevance.reasons; }
+    let relevance: RelevanceResult | null = null;
+    if (rs && deps.embedder) {
+      relevance = await selectByEmbedding(deps.embedder, { input, rs, words: wordsText, keep: stillOpen, answered, anyYes, ...(deps.vectorStore ? { store: deps.vectorStore } : {}), ...(deps.ontology ? { ontology: deps.ontology } : {}) })
+        .catch(err => { req.log.warn({ reqId: req.id, err: (err as Error).message }, 'embedding question selector unavailable, using the word-based one'); return null; });
+    }
+    if (!relevance && rs) relevance = selectRelevantSigns(input, rs, wordsText, ai.ask, answered > 0 ? (anyYes ? Math.max(0, QUESTION_MAX - answered) : stillOpen.length) : undefined, stillOpen);
+
+    type StoredAnchor = { sign: string; ruleId: string; question: string };
+    const prior = ((sum?.assessment?.note as { anchored?: StoredAnchor } | undefined)?.anchored) ?? null;
+    let anchored: AnchoredQuestion | null = null;
+    let anchoredStatus = 'skipped';
+    if (deps.features?.anchoredQuestion === true && rs && relevance?.source === 'embedding') {
+      if (prior) {
+        const f = rs.floors.find(x => x.sign === prior.sign);
+        if (f && input.signs[prior.sign] == null) { anchored = { sign: f.sign, ruleId: f.id, tier: f.tier, question: prior.question }; anchoredStatus = 'kept'; }
+      } else if (answered === 0 && relevance.pool && relevance.pool.length > 0) {
+        const pool = relevance.pool.flatMap(sign => { const f = rs.floors.find(x => x.sign === sign); return f ? [{ sign: f.sign, id: f.id, tier: f.tier, label: f.label, question: f.question }] : []; });
+        const caseWords = { complaint: enc.chief_complaint_translated ?? enc.chief_complaint_original, symptoms: (sum?.symptoms ?? []).map(x => ({ text: x.text_translated ?? x.text_original, duration: x.duration_value != null && x.duration_unit ? `${x.duration_value} ${x.duration_unit}` : null, severity: x.severity })) };
+        const o = await anchoredQuestionWithin(deps.aiOpinionWaitMs, deps, req, enc, input, facts.sex, caseWords, pool);
+        anchored = o.result; anchoredStatus = o.dropped ? `${o.status}:${o.dropped}` : o.status;
+      }
+    }
+    if (relevance && anchored) {
+      const others = relevance.signs.filter(s => s !== anchored!.sign);
+      relevance.signs = [...others.slice(0, SHOWN_FIRST), anchored.sign, ...others.slice(SHOWN_FIRST)];
+      relevance.reasons[anchored.sign] = 'A question worded for this patient, tied to an approved rule.';
+    }
+    const carriedAnchor: StoredAnchor | null = anchored ? { sign: anchored.sign, ruleId: anchored.ruleId, question: anchored.question } : prior;
+    if (relevance) { input.relevantSigns = relevance.signs; input.askReasons = relevance.reasons; input.anchoredSign = anchored?.sign ?? null; }
     if (ai.tier != null) input.externalHints = [{ code: 'ai_second_opinion', tier: ai.tier, source: 'external_secondary' }];
 
     let result;
     try {
-      result = await deps.assess({ encounterId: enc.id, facilityId: enc.facility_id, ruleSetName: c.triageRuleSet.name, ruleSetVersion: c.triageRuleSet.version, input, aiOpinion: ai.tier != null && ai.reason ? { tier: ai.tier, reason: ai.reason, provider: ai.provider ?? '', model: ai.model ?? '' } : null, aiStatus: ai.status });
+      result = await deps.assess({ encounterId: enc.id, facilityId: enc.facility_id, ruleSetName: c.triageRuleSet.name, ruleSetVersion: c.triageRuleSet.version, input, aiOpinion: ai.tier != null && ai.reason ? { tier: ai.tier, reason: ai.reason, provider: ai.provider ?? '', model: ai.model ?? '' } : null, aiStatus: ai.status, ...(relevance ? { questionsFrom: relevance.source } : {}), anchored: carriedAnchor });
     } catch (err) {
       if (err instanceof RuleSetUnavailable) {
         req.log.warn({ reqId: req.id, reason: err.reason }, 'triage rules unavailable');
@@ -244,8 +274,8 @@ export function registerIntakeRoutes(c: RouteCtx): RouteHelpers {
       return fail(reply, 502, 'transient', 'The assessment could not be completed. Try again.');
     }
 
-    const MAX_QUESTIONS = QUESTION_MAX + 4;
-    const followUps = buildFollowUps(result.decision.missing, result.ruleSet, relevance ? MAX_QUESTIONS : undefined, ai.phrasing);
+    const MAX_QUESTIONS = Math.max(QUESTION_MAX + 4, SHOWN_FIRST + ASK_MORE + 1);
+    const followUps = buildFollowUps(result.decision.missing, result.ruleSet, relevance ? MAX_QUESTIONS : undefined, anchored ? { ...ai.phrasing, [anchored.sign]: anchored.question } : ai.phrasing);
     let followUpsSaved = true;
     try {
       const open = new Set(await w.listOpenInfoCodes(enc.id));
@@ -254,7 +284,7 @@ export function registerIntakeRoutes(c: RouteCtx): RouteHelpers {
       if (fresh.length) await w.addInfoRequests(enc.id, fresh.map(f => ({ fieldCode: f.fieldCode, question: f.question, lang: f.lang })));
     } catch (err) { followUpsSaved = false; req.log.error({ reqId: req.id, err: (err as Error).message }, 'follow-up questions could not be saved'); }
 
-    if (!(await c.auditOrFail(req, reply, { action: 'create', entityType: 'triage_assessment', entityId: result.assessmentId, patientId: enc.patient_id, facilityId: enc.facility_id, outcome: 'success', details: { version: result.version, tier: result.decision.tier, aiStatus: ai.status, aiTier: ai.tier, questionsFrom: relevance?.source ?? 'all', questionsWorded: followUps.filter(f => f.wording === 'ai').length, rulesTier: compareWithRules(ai, result.decision.log).rulesTier, ruleSet: `${result.ruleSet.name}@${result.ruleSet.version}` } }))) return;
+    if (!(await c.auditOrFail(req, reply, { action: 'create', entityType: 'triage_assessment', entityId: result.assessmentId, patientId: enc.patient_id, facilityId: enc.facility_id, outcome: 'success', details: { version: result.version, tier: result.decision.tier, aiStatus: ai.status, aiTier: ai.tier, anchored: anchored?.ruleId ?? null, anchoredStatus, questionsFrom: relevance?.source ?? 'all', questionsWorded: followUps.filter(f => f.wording === 'ai').length, rulesTier: compareWithRules(ai, result.decision.log).rulesTier, ruleSet: `${result.ruleSet.name}@${result.ruleSet.version}` } }))) return;
 
     const d = result.decision;
     return reply.send({
@@ -268,6 +298,7 @@ export function registerIntakeRoutes(c: RouteCtx): RouteHelpers {
       ruleSet: d.ruleSet,
       aiOpinion: { ...ai, ask: undefined, ...compareWithRules(ai, d.log), machineGenerated: true },
       questionsFrom: relevance?.source ?? 'all',
+      anchored: anchored ? { sign: anchored.sign, ruleId: anchored.ruleId, tier: anchored.tier, question: anchored.question } : null,
     });
   });
 

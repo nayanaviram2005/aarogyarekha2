@@ -29,4 +29,11 @@ describe('ports and origins when AarogyaRekha runs beside TextBee on one compute
   it('an old Twilio setting is refused with a clear error instead of being ignored', () => {
     expect(() => loadConfig({ ...env, SMS_PROVIDER: 'twilio' } as NodeJS.ProcessEnv)).toThrow();
   });
+  it('chooses questions by word lists and adds no AI-worded question until both are switched on', () => {
+    const c = loadConfig({ ...env } as NodeJS.ProcessEnv);
+    expect(c.TRIAGE_CLASSIFIER).toBe('regex');
+    expect(c.TRIAGE_ANCHORED_QUESTION).toBe('off');
+    const on = loadConfig({ ...env, TRIAGE_CLASSIFIER: 'embedding', TRIAGE_ANCHORED_QUESTION: 'on' } as NodeJS.ProcessEnv);
+    expect([on.TRIAGE_CLASSIFIER, on.TRIAGE_ANCHORED_QUESTION]).toEqual(['embedding', 'on']);
+  });
 });

@@ -15,7 +15,7 @@ const OptProvider = z.preprocess(v => (v === '' ? undefined : v), ProviderEnum.o
 const OptFallback = z.preprocess(v => (v === '' ? undefined : v), z.enum(['mock', 'local', 'gemini', 'claude', 'openai', 'openrouter', 'sarvam', 'none']).optional());
 export const AiEnv = z.object({
   AI_PROVIDER: ProviderEnum.default('mock'),
-  LOCAL_AI_URL: z.preprocess(v => (v === '' ? undefined : v), z.string().url().default(DEFAULT_LOCAL_URL)), LOCAL_AI_MODEL: z.string().optional(),
+  LOCAL_AI_URL: z.preprocess(v => (v === '' ? undefined : v), z.string().url().default(DEFAULT_LOCAL_URL)), LOCAL_AI_MODEL: z.string().optional(), LOCAL_EMBED_MODEL: z.string().optional(),
   GEMINI_API_KEY: z.string().optional(), GEMINI_MODEL: z.string().optional(),
   ANTHROPIC_API_KEY: z.string().optional(), ANTHROPIC_MODEL: z.string().optional(),
   OPENAI_API_KEY: z.string().optional(), OPENAI_MODEL: z.string().optional(),

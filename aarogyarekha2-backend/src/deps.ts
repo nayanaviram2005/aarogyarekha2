@@ -1,3 +1,4 @@
+import type { LabFieldRow } from './fhir/labs.js';
 import type { PatientRow, IdentifierRow, EncounterRow, VitalRow } from './fhir/project.js';
 import type { PersistArgs, PersistResult } from './triage/persist.js';
 import type { PatientFacts, TriageContext } from './intake/input.js';
@@ -109,6 +110,7 @@ export interface UserReader {
   getReferral(id: string): Promise<ReferralRow | null>;
   listReferrals(encounterId: string): Promise<Omit<ReferralRow, 'bundle'>[]>;
   getConsents(patientId: string): Promise<ConsentBrief[]>;
+  getVerifiedLabs?(encounterId: string): Promise<LabFieldRow[]>;
   getNames(ids: string[]): Promise<Record<string, string | null>>;
   listDocuments(encounterId: string): Promise<DocumentRow[]>;
   getDocument(id: string): Promise<DocumentRow | null>;

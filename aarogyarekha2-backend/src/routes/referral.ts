@@ -38,9 +38,9 @@ export function registerReferralRoutes(c: RouteCtx, h: RouteHelpers): void {
 
   async function assemble(req: Parameters<typeof authenticate>[0], ref: Omit<ReferralRow, 'bundle'>, final: boolean) {
     const r = req.reader!;
-    const [summary, patient, from, to, consents] = await Promise.all([
+    const [summary, patient, from, to, consents, labs] = await Promise.all([
       r.getEncounterSummary(ref.encounter_id), r.getPatient(ref.patient_id),
-      r.getFacility(ref.from_facility_id), ref.to_facility_id ? r.getFacility(ref.to_facility_id) : Promise.resolve(null), r.getConsents(ref.patient_id),
+      r.getFacility(ref.from_facility_id), ref.to_facility_id ? r.getFacility(ref.to_facility_id) : Promise.resolve(null), r.getConsents(ref.patient_id), r.getVerifiedLabs ? r.getVerifiedLabs(ref.encounter_id) : Promise.resolve([]),
     ]);
     if (!summary || !patient || !from) return null;
     const a = summary.assessment;
@@ -51,7 +51,7 @@ export function registerReferralRoutes(c: RouteCtx, h: RouteHelpers): void {
       referralId: ref.id, final,
       patient, encounter: summary.encounter,
       priority: ref.priority, reasonText: ref.reason_text ?? '',
-      symptoms: summary.symptoms, vitals: summary.vitals, signs: summary.triageContext.signs ?? {},
+      symptoms: summary.symptoms, vitals: summary.vitals, labs, signs: summary.triageContext.signs ?? {},
       assessment: a ? { urgency_code: a.urgency_code as UrgencyCode, note: a.note as never } : null,
       effectiveUrgency: ((summary.queue?.urgency_code ?? a?.urgency_code ?? 'green') as UrgencyCode),
     };

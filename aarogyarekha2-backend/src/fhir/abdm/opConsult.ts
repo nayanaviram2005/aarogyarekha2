@@ -1,10 +1,12 @@
-import { createHash } from 'node:crypto';
+import { SYS } from '../codes.js';
+import { plainId, relink, UUID, uuidOf } from '../refs.js';
+import { codeSymptoms, type SymptomCoding } from '../snomed.js';
 import type { Bundle, BundleEntry, Composition, Condition, Encounter, Observation, Organization, Patient, Practitioner, Resource } from 'fhir/r4';
 
 export const NRCES = 'https://nrces.in/ndhm/fhir/r4/StructureDefinition';
 export const PROFILE = {
   bundle: `${NRCES}/DocumentBundle`, composition: `${NRCES}/OPConsultRecord`, patient: `${NRCES}/Patient`,
-  practitioner: `${NRCES}/Practitioner`, condition: `${NRCES}/Condition`, organization: `${NRCES}/Organization`, encounter: `${NRCES}/Encounter`,
+  practitioner: `${NRCES}/Practitioner`, observation: `${NRCES}/Observation`, condition: `${NRCES}/Condition`, organization: `${NRCES}/Organization`, encounter: `${NRCES}/Encounter`,
 } as const;
 export const SNOMED = 'http://snomed.info/sct';
 export const OP_CONSULT_TYPE = { system: SNOMED, code: '371530004', display: 'Clinical consultation report' } as const;
@@ -13,33 +15,31 @@ export const SECTION = {
   examination: { system: SNOMED, code: '425044008', display: 'Physical exam section' },
 } as const;
 
+const IDENTIFIER_TYPE_SYSTEM = 'https://nrces.in/ndhm/fhir/r4/CodeSystem/ndhm-identifier-type-code';
+const ID_TYPE = {
+  abha: { system: IDENTIFIER_TYPE_SYSTEM, code: 'ABHA', display: 'Ayushman Bharat Health Account (ABHA) ID' },
+  hin: { system: IDENTIFIER_TYPE_SYSTEM, code: 'HIN', display: 'Health ID issued by NDHM' },
+  other: { system: IDENTIFIER_TYPE_SYSTEM, code: 'OIN', display: 'Other identifier' },
+} as const;
+const LOCAL_ID = 'https://aarogyarekha.example/fhir/identifier';
+
+const typedPatient = (p: Patient, id: string): Patient => {
+  const own = (p.identifier ?? []).map(i => ({ ...i, type: i.type ?? { coding: [i.system === SYS.abhaNumber ? ID_TYPE.abha : i.system === SYS.abhaAddress ? ID_TYPE.hin : ID_TYPE.other] } }));
+  return { ...p, identifier: own.length ? own : [{ type: { coding: [ID_TYPE.other] }, system: `${LOCAL_ID}/patient`, value: id }] };
+};
+
+const typedEncounter = (e: Encounter, coded: SymptomCoding[]): Encounter => ({
+  ...e,
+  ...(e.type ? { type: e.type.map(t => ({ ...t, ...(t.coding ? { coding: t.coding.map(c => ({ ...c, display: c.display ?? c.code?.replace(/_/g, ' ') })) } : {}) })) } : {}),
+  ...(coded.length ? { reasonCode: [...(e.reasonCode ?? []), ...coded.map(c => ({ coding: [c] }))] } : {}),
+});
+
 export interface DocumentContext {
   organization: { id?: string; name: string };
   author: { id?: string; name: string; licenceNumber?: string };
   now?: Date;
 }
 export interface DocumentSet { documents: Bundle[]; skipped: { encounter: string; reason: string }[] }
-
-const uuidOf = (...parts: string[]): string => {
-  const h = createHash('sha1').update(parts.join('\u0000')).digest();
-  h[6] = (h[6]! & 0x0f) | 0x50; h[8] = (h[8]! & 0x3f) | 0x80;
-  const x = h.subarray(0, 16).toString('hex');
-  return `${x.slice(0, 8)}-${x.slice(8, 12)}-${x.slice(12, 16)}-${x.slice(16, 20)}-${x.slice(20, 32)}`;
-};
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const plainId = (r?: string): string => r?.replace(/^urn:uuid:/, '').split('/').pop() ?? '';
-
-function relink<T>(node: T, ids: Map<string, string>): T {
-  if (Array.isArray(node)) return node.map(n => relink(n, ids)) as unknown as T;
-  if (node && typeof node === 'object') {
-    const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(node as Record<string, unknown>)) {
-      if (k === 'reference' && typeof v === 'string') { const t = ids.get(plainId(v)); out[k] = t ? `urn:uuid:${t}` : v; } else out[k] = relink(v, ids);
-    }
-    return out as T;
-  }
-  return node;
-}
 
 export function toOpConsultDocuments(source: Bundle, ctx: DocumentContext): DocumentSet {
   const now = (ctx.now ?? new Date()).toISOString();
@@ -58,22 +58,31 @@ export function toOpConsultDocuments(source: Bundle, ctx: DocumentContext): Docu
   for (const enc of encounters) {
     const pid = plainId(enc.subject?.reference); const patient = patients.get(pid);
     if (!patient) { skipped.push({ encounter: enc.id!, reason: 'Its patient is not in the file.' }); continue; }
-    const obs = observations.filter(o => plainId(o.encounter?.reference) === enc.id);
+    const obs = observations.filter(o => plainId(o.encounter?.reference) === enc.id && !o.category?.some(c => c.coding?.some(k => k.code === 'laboratory')));
     const date = enc.period?.start ?? now;
     const compId = uuidOf('composition', enc.id!);
     const ids = new Map<string, string>([[enc.id!, enc.id!], [pid, pid], [orgId, orgId], [authorId, authorId], [compId, compId], ...obs.map(o => [o.id!, o.id!] as [string, string])]);
 
-    const organization: Organization = { resourceType: 'Organization', id: orgId, meta: { profile: [PROFILE.organization] }, name: ctx.organization.name, type: [{ coding: [{ system: 'http://terminology.hl7.org/CodeSystem/v2-0203', code: 'PRN', display: 'Provider number' }] }] };
+    const organization: Organization = {
+      resourceType: 'Organization', id: orgId, meta: { profile: [PROFILE.organization] },
+      identifier: [{ type: { coding: [ID_TYPE.other] }, system: `${LOCAL_ID}/facility`, value: orgId }],
+      name: ctx.organization.name, type: [{ coding: [{ system: 'http://terminology.hl7.org/CodeSystem/organization-type', code: 'prov', display: 'Healthcare Provider' }] }],
+    };
     const practitioner: Practitioner = {
       resourceType: 'Practitioner', id: authorId, meta: { profile: [PROFILE.practitioner] }, name: [{ text: ctx.author.name }],
       ...(ctx.author.licenceNumber ? { identifier: [{ type: { coding: [{ system: 'http://terminology.hl7.org/CodeSystem/v2-0203', code: 'MD', display: 'Medical License number' }] }, system: 'https://doctor.ndhm.gov.in', value: ctx.author.licenceNumber }] } : {}),
     };
     const sections: NonNullable<Composition['section']> = [];
     const complaint = enc.reasonCode?.[0]?.text;
-    const conditionId = uuidOf('condition', enc.id!);
-    ids.set(conditionId, conditionId);
-    const condition: Condition | null = complaint ? { resourceType: 'Condition', id: conditionId, meta: { profile: [PROFILE.condition] }, code: { text: complaint }, subject: { reference: pid }, encounter: { reference: enc.id! }, recordedDate: date } : null;
-    if (enc.reasonCode?.[0]?.text) sections.push({ title: 'Chief complaints', code: { coding: [{ ...SECTION.chiefComplaint }] }, text: { status: 'generated', div: `<div xmlns="http://www.w3.org/1999/xhtml">${esc(enc.reasonCode[0].text)}</div>` }, entry: [{ reference: conditionId, display: 'Condition' }] });
+    const coded = codeSymptoms(complaint);
+    const conditions: Condition[] = complaint
+      ? (coded.length ? coded.map(c => ({ key: c.code, code: { coding: [c], text: c.display } })) : [{ key: '', code: { text: complaint } }]).map(c => {
+          const id = c.key ? uuidOf('condition', enc.id!, c.key) : uuidOf('condition', enc.id!);
+          ids.set(id, id);
+          return { resourceType: 'Condition' as const, id, meta: { profile: [PROFILE.condition] }, code: c.code, subject: { reference: pid }, encounter: { reference: enc.id! }, recordedDate: date };
+        })
+      : [];
+    if (complaint) sections.push({ title: 'Chief complaints', code: { coding: [{ ...SECTION.chiefComplaint }] }, text: { status: 'generated', div: `<div xmlns="http://www.w3.org/1999/xhtml">${esc(complaint)}</div>` }, entry: conditions.map(c => ({ reference: c.id!, display: 'Condition' })) });
     if (obs.length) sections.push({ title: 'Physical examination', code: { coding: [{ ...SECTION.examination }] }, entry: obs.map(o => ({ reference: o.id! })) });
     const composition: Composition = {
       resourceType: 'Composition', id: compId, meta: { profile: [PROFILE.composition], lastUpdated: now },
@@ -83,10 +92,10 @@ export function toOpConsultDocuments(source: Bundle, ctx: DocumentContext): Docu
       custodian: { reference: orgId }, ...(sections.length ? { section: sections } : {}),
     };
     const dressed = (r: Resource, profile?: string): Resource => (profile ? { ...r, meta: { ...(r.meta ?? {}), profile: [profile] } } : r);
-    const parts: Resource[] = [composition, dressed(patient, PROFILE.patient), practitioner, organization, dressed(enc, PROFILE.encounter), ...(condition ? [condition] : []), ...obs];
-    const entry: BundleEntry[] = parts.map(r => ({ fullUrl: `urn:uuid:${r.id}`, resource: relink(r, ids) }));
+    const parts: Resource[] = [composition, dressed(typedPatient(patient, pid), PROFILE.patient), practitioner, organization, dressed(typedEncounter(enc, coded), PROFILE.encounter), ...conditions, ...obs.map(o => dressed(o, PROFILE.observation))];
+    const entry: BundleEntry[] = parts.map(r => ({ fullUrl: `urn:uuid:${r.id}`, resource: relink(r, ref => { const t = ids.get(plainId(ref)); return t ? `urn:uuid:${t}` : undefined; }) }));
     documents.push({
-      resourceType: 'Bundle', id: uuidOf('bundle', enc.id!), meta: { profile: [PROFILE.bundle], lastUpdated: now, security: [{ system: 'http://terminology.hl7.org/CodeSystem/v3-Confidentiality', code: 'V', display: 'very restricted' }] },
+      resourceType: 'Bundle', id: uuidOf('bundle', enc.id!), meta: { versionId: '1', profile: [PROFILE.bundle], lastUpdated: now, security: [{ system: 'http://terminology.hl7.org/CodeSystem/v3-Confidentiality', code: 'V', display: 'very restricted' }] },
       identifier: { system: 'https://aarogyarekha.example/fhir/bundle', value: uuidOf('bundle', enc.id!) }, type: 'document', timestamp: now, entry,
     });
   }

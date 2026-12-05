@@ -25,7 +25,7 @@ describe('ABDM consultation documents', () => {
     expect(set.skipped).toEqual([]); expect(set.documents).toHaveLength(1);
     const d = set.documents[0]!;
     expect(d.type).toBe('document'); expect(d.entry![0]!.resource).toMatchObject({ resourceType: 'Composition', status: 'final', type: { coding: [{ code: OP_CONSULT_TYPE.code }] } });
-    expect(d.entry!.map(e => e.resource!.resourceType).sort()).toEqual(['Composition', 'Condition', 'Encounter', 'Observation', 'Observation', 'Organization', 'Patient', 'Practitioner']);
+    expect(d.entry!.map(e => e.resource!.resourceType).sort()).toEqual(['Composition', 'Condition', 'Condition', 'Encounter', 'Observation', 'Observation', 'Organization', 'Patient', 'Practitioner']);
     expect(JSON.stringify(d)).not.toMatch(/"reference":"(Patient|Encounter|Observation)\//);
     const r = validateOpConsult(d);
     expect(r.issues.filter(i => i.severity === 'error')).toEqual([]); expect(r.valid).toBe(true); expect(r.checked).toBe('structure only');
@@ -36,6 +36,15 @@ describe('ABDM consultation documents', () => {
   it('keeps the complaint as safe text and puts the measurements in an examination section', () => {
     const c = toOpConsultDocuments(make(), ctx).documents[0]!.entry![0]!.resource as unknown as { section: { title: string; text?: { div: string }; entry: unknown[] }[] };
     expect(c.section.map(s => s.title)).toEqual(['Chief complaints', 'Physical examination']); expect(c.section[0]!.text!.div).toContain('fever &amp; cough'); expect(c.section[1]!.entry).toHaveLength(2);
+  });
+  it('does not file a laboratory result under physical examination', () => {
+    const b = make();
+    const first = b.entry!.map(e => e.resource!).find(r => r.resourceType === 'Observation') as unknown as { subject: object; encounter: object };
+    b.entry!.push({ resource: { resourceType: 'Observation', id: 'lab-x', status: 'final', category: [{ coding: [{ system: 'http://terminology.hl7.org/CodeSystem/observation-category', code: 'laboratory' }] }], code: { coding: [{ system: 'http://loinc.org', code: '718-7' }] }, subject: first.subject, encounter: first.encounter, valueQuantity: { value: 9.1 } } as never });
+    const d = toOpConsultDocuments(b, ctx).documents[0]!;
+    const c = d.entry![0]!.resource as unknown as { section: { title: string; entry: unknown[] }[] };
+    expect(c.section.find(x => x.title === 'Physical examination')!.entry).toHaveLength(2);
+    expect(d.entry!.some(e => (e.resource as { id?: string }).id === 'lab-x' || JSON.stringify(e.resource).includes('718-7'))).toBe(false);
   });
   it('skips a visit whose patient is missing, and says so', () => {
     const b = make(); b.entry = b.entry!.filter(e => e.resource!.resourceType !== 'Patient');

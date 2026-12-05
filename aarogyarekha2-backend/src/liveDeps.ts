@@ -227,6 +227,23 @@ export function makeLiveDeps(config: Config, pool: pg.Pool): Deps {
           });
         },
 
+        async getVerifiedLabs(encounterId) {
+          const docs = await sb.from('documents').select('id').eq('encounter_id', encounterId).eq('scan_status', 'clean').is('deleted_at', null);
+          if (docs.error) throw new Error(docs.error.message);
+          const docIds = ((docs.data ?? []) as { id: string }[]).map(d => d.id);
+          if (docIds.length === 0) return [];
+          const ex = await sb.from('extractions').select('id, document_id, created_at').in('document_id', docIds).eq('status', 'completed').order('created_at', { ascending: false });
+          if (ex.error) throw new Error(ex.error.message);
+          const latest = new Map<string, string>();
+          for (const r of (ex.data ?? []) as { id: string; document_id: string }[]) if (!latest.has(r.document_id)) latest.set(r.document_id, r.id);
+          if (latest.size === 0) return [];
+          const f = await sb.from('extracted_fields').select('id, field_name, value_text, extracted_value_text, value_num, unit, reference_range_text, printed_flag, verified_by, verified_at').in('extraction_id', [...latest.values()]);
+          if (f.error) throw new Error(f.error.message);
+          return ((f.data ?? []) as any[]).filter(r => r.verified_by && r.verified_at).map(r => ({
+            id: r.id, field_name: r.field_name, value_text: r.value_text ?? r.extracted_value_text ?? null, value_num: r.value_num === null ? null : Number(r.value_num),
+            unit: r.unit ?? null, reference_range_text: r.reference_range_text ?? null, printed_flag: r.printed_flag ?? null, verified_by: r.verified_by, verified_at: r.verified_at,
+          }));
+        },
         async getEncounterSummary(id) {
           const e = await sb.from('encounters').select(`${ENCOUNTER_COLS}, context`).eq('id', id).is('deleted_at', null).maybeSingle();
           if (e.error) throw new Error(e.error.message);

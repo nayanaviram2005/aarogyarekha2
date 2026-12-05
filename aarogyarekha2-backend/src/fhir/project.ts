@@ -100,7 +100,7 @@ export function toFhirVitals(patientId: string, vitals: VitalRow[]): Observation
     out.push({
       ...base(v), id: v.id,
       category: [{ coding: [{ system: SYS.observationCategory, code: m.category }] }],
-      code: { coding: [{ system: m.system, code: m.code, display: m.display }] },
+      code: { coding: [{ system: m.system, code: m.code, display: m.display }, ...(v.kind === 'spo2_pct' ? [{ system: SYS.loinc, code: '2708-6', display: 'Oxygen saturation in Arterial blood' }] : [])] },
       valueQuantity: { value: num(v.value), unit: m.ucumDisplay, system: SYS.ucum, code: m.ucum },
     });
   }

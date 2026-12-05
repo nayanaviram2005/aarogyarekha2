@@ -243,7 +243,7 @@ describe('sending', () => {
     expect(() => validateResource(a.bundle as never)).not.toThrow();
     expect(a.sha256).toBe(createHash('sha256').update(canonicalJson(a.bundle)).digest('hex'));
     expect(a.bundle.entry!.find(e => e.resource?.resourceType === 'ServiceRequest')!.resource).toMatchObject({ status: 'active' });
-    expect(a.bundle.entry!.map(e => e.fullUrl)).toEqual(a.bundle.entry!.map(() => undefined));
+    expect(a.bundle.entry!.every(e => /^urn:uuid:[0-9a-f-]{36}$/.test(e.fullUrl ?? ''))).toBe(true);
     const json = JSON.stringify(a.bundle);
     for (const secret of ['+919999900000', '12 Secret Lane', '752001']) expect(json).not.toContain(secret);
     expect(json).toContain('Needs assessment at a higher facility.');

@@ -22,6 +22,7 @@ const schema = z.object({
   RATE_LIMIT_PER_MINUTE: z.coerce.number().int().min(60).max(5000).default(600),
   ACCESS_BUDGET_PATIENTS_PER_HOUR: z.coerce.number().int().min(0).max(5000).default(80),
   SMS_PROVIDER: z.preprocess(v => (v === '' ? undefined : v), z.enum(['mock', 'textbee']).default('mock')),
+  SMS_POLL_RECEIVED: z.preprocess(v => (v === '' ? undefined : v), z.enum(['on', 'off']).default('off')),
   TEXTBEE_API_URL: z.string().optional(), TEXTBEE_API_KEY: z.string().optional(), TEXTBEE_DEVICE_ID: z.string().optional(),
   AI_OPINION_WAIT_MS: z.coerce.number().int().min(0).max(120000).optional(),
   SMS_DEFAULT_COUNTRY_CODE: z.preprocess(v => (v === '' ? undefined : v), z.string().regex(/^\+[0-9]{1,3}$/).default('+91')),
